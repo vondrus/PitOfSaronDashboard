@@ -24,7 +24,7 @@ ukazatelů (KPI) a pod ní stránkování:
 | 2. Specializace a třídy | Žebříček + Podíl kategorií |
 | 3. Časy a výkon | Rozložení časů dokončení + Item level vs. čas dokončení |
 | 4. Složení týmů | Nejúspěšnější složení týmů |
-| 5. Vazby a toky | Vazby mezi třídami (tětivový diagram) + Tok složení k výsledku (Sankeyův diagram) |
+| 5. Vazby mezi třídami | Vazby mezi třídami (tětivový diagram) |
 | 6. Žebříček runů | tabulka nejlepších / nejhorších runů |
 
 Mezi stránkami se přepíná **záložkami**, tlačítky **‹ Předchozí** / **Další ›** (vpravo je
@@ -33,19 +33,18 @@ prvek). Filtry i nastavení grafů se při přepínání stránek zachovávají.
 výšce okna; na nižších obrazovkách (např. 1366 × 768) se obsah stránky mírně posouvá
 (stránkování zůstává přilepené nahoře) a na úzkých obrazovkách se filtry přesunou nad obsah.
 
-### Grafy (9 grafů, 8 typů)
+### Grafy (8 grafů, 7 typů)
 
 | Graf | Typ | Co ukazuje | Vlastní ovládací prvky |
 | ---- | --- | ---------- | ---------------------- |
 | **Vývoj v čase** | čárový | počet runů, medián/nejlepší čas, průměrná a nejvyšší úroveň klíče, item level po dnech či týdnech | metrika, rozdělení (úroveň klíče, affix, frakce, tank), granularita, kumulativně |
 | **Žebříček** | sloupcový (horizontální) | nejhranější / nejrychlejší / nejúspěšnější specializace, třídy, hráči a rasy | položky, role, metrika řazení, pořadí, počet položek (posuvník), herní barvy tříd |
-| **Podíl kategorií** | koláčový (donut) | zastoupení tank a healer specializací, DPS tříd, úrovní klíče, affixů, frakcí a ras | kategorie, popisky, max. počet výsečí (posuvník), herní barvy tříd |
+| **Podíl kategorií** | stromová mapa (treemap) | zastoupení tank a healer specializací, DPS tříd, úrovní klíče, affixů, frakcí a ras | kategorie, popisky, max. počet dlaždic (posuvník), herní barvy tříd |
 | **Teplotní mapa** | heatmapa | aktivita podle dne v týdnu × hodiny, synergie tank × healer, DPS třídy × úroveň klíče | osy, hodnota (počet, podíl ve sloupci, medián času, průměrný klíč) |
 | **Rozložení časů dokončení** | krabicový / houslový | medián, kvartily a odlehlé hodnoty času podle skupin včetně časového limitu | skupiny, typ grafu, zobrazení bodů |
 | **Item level vs. čas dokončení** | bodový | vztah vybavení týmu a času, lineární trend a korelace | barva podle, max. počet bodů (posuvník), trend |
 | **Nejúspěšnější složení týmů** | sloupcový (horizontální) | nejčastější a nejrychlejší kombinace tank + healer + 3 DPS | úroveň detailu, řazení, min. počet runů, počet složení |
 | **Vazby mezi třídami** | tětivový (chord) | jak často se třídy potkávají ve stejném runu – všechny dvojice tříd v týmu, dvojice DPS tříd nebo dvojice tank → healer | zobrazení, min. podíl runů (posuvník), zvýraznění třídy (i kliknutím na segment), herní barvy tříd |
-| **Tok složení k výsledku** | tokový (Sankey) | jak se runy větví podle třídy tanka a healera (příp. úrovně klíče) a do jaké kategorie výsledného času dopadly | vrstvy, detail (třídy / specializace), kategorie času (třetiny výběru / rezerva do limitu), herní barvy tříd |
 
 Doplňují je **ukazatele (KPI)** – počet runů ve výběru, medián času, nejrychlejší run,
 nejvyšší klíč, průměrný item level, nejhranější tank a healer – a **žebříček runů** (tabulka
@@ -54,7 +53,7 @@ nejlepších/nejhorších runů s kompletním složením týmu, řazením a volb
 ### Interaktivita
 
 - **Globální filtry** (ovlivňují všechny stránky): období od–do, rozsah úrovně klíče (posuvník), frakce,
-  affix týdne, třídy v týmu (všechny vybrané musí být v týmu), minimální průměrný item level
+  třídy v týmu (všechny vybrané musí být v týmu), minimální průměrný item level
   týmu, vyhledání hráče podle části jména a tlačítko **Zrušit filtry**.
 - **Stránkování** – záložky, tlačítka Předchozí/Další a klávesové šipky (viz výše).
 - **Lokální ovládací prvky** u každého grafu mění jen daný graf (výběr metriky, klíče řazení,

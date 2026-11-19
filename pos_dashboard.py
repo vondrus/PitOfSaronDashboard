@@ -38,7 +38,7 @@ import pandas as pd
 import plotly.graph_objects as go
 import plotly.io as pio
 from dash import Dash, Input, Output, State, ctx, dcc, html, no_update
-from plotly.colors import hex_to_rgb, sample_colorscale, unlabel_rgb
+from plotly.colors import sample_colorscale
 from werkzeug.serving import is_running_from_reloader
 
 __version__ = "1.0.0"
@@ -207,21 +207,6 @@ CHORD_MODES = {"all": "Všechny dvojice tříd v týmu", "dps": "Dvojice DPS tř
 CHORD_DEFAULT_SHARE = {"all": 5, "dps": 3, "tank_healer": 1}
 CHORD_MAX_SHARE = 30
 CHORD_NONE = "none"
-
-FLOW_STAGES = {
-    "tank_healer_time": "Tank → healer → výsledný čas",
-    "key_tank_time": "Úroveň klíče → tank → výsledný čas",
-    "tank_healer_key": "Tank → healer → úroveň klíče",
-}
-FLOW_STAGE_COLUMNS = {
-    "tank_healer_time": ("tank", "healer", "time"),
-    "key_tank_time": ("key", "tank", "time"),
-    "tank_healer_key": ("tank", "healer", "key"),
-}
-FLOW_STAGE_PREFIXES = {"tank": "Tank", "healer": "Healer", "key": "Klíč", "time": "Čas"}
-FLOW_DETAIL = {"class": "Třídy", "spec": "Specializace"}
-FLOW_TIMING = {"terciles": "Třetiny výběru", "reserve": "Rezerva do limitu"}
-RESERVE_LOW, RESERVE_HIGH = 2, 4  # minutes left on the timer
 
 RUN_SORTS = {
     "clear": ("Čas dokončení", "clear_time_ms"),
@@ -573,7 +558,6 @@ class DataBounds:
     ilvl_min: int
     ilvl_max: int
     factions: tuple[str, ...]
-    affixes: tuple[str, ...]
     classes: tuple[str, ...]
 
 
@@ -600,7 +584,6 @@ class RunFilter:
     key_min: int
     key_max: int
     factions: tuple[str, ...]
-    affix: str
     classes: tuple[str, ...]
     min_ilvl: float | None
     player: str
@@ -614,7 +597,6 @@ class RunFilter:
             key_min=bounds.key_min,
             key_max=bounds.key_max,
             factions=bounds.factions,
-            affix=ALL,
             classes=(),
             min_ilvl=None,
             player="",
@@ -770,7 +752,6 @@ def compute_bounds(runs: pd.DataFrame, members: pd.DataFrame) -> DataBounds:
         ilvl_min=math.floor(ilvl.min()) if not ilvl.empty else 0,
         ilvl_max=math.ceil(ilvl.max()) if not ilvl.empty else 0,
         factions=tuple(runs["faction"].value_counts().index),
-        affixes=tuple(sorted(runs["affix"].unique())),
         classes=tuple(sorted(members["class"].unique())),
     )
 
@@ -807,7 +788,6 @@ def build_filter(
     end: Any,
     key_range: Any,
     factions: Any,
-    affix: Any,
     classes: Any,
     min_ilvl: Any,
     player: Any,
@@ -845,10 +825,6 @@ def build_filter(
     selected_factions = tuple(f for f in (factions or ()) if f in bounds.factions)
     if not selected_factions:
         alerts.append(Alert("error", "Není vybrána žádná frakce – vyberte alespoň jednu."))
-
-    if affix != ALL and affix not in bounds.affixes:
-        alerts.append(Alert("warning", "Neznámý affix týdne; filtr affixu byl zrušen."))
-        affix = ALL
 
     requested = list(dict.fromkeys(classes or ()))
     selected_classes = tuple(c for c in requested if c in bounds.classes)
@@ -893,7 +869,6 @@ def build_filter(
         key_min=key_low,
         key_max=key_high,
         factions=selected_factions,
-        affix=affix,
         classes=selected_classes,
         min_ilvl=ilvl_limit,
         player=query,
@@ -906,8 +881,6 @@ def filter_runs(runs: pd.DataFrame, run_filter: RunFilter) -> pd.DataFrame:
     mask = runs["date"].between(pd.Timestamp(run_filter.start), pd.Timestamp(run_filter.end))
     mask &= runs["mythic_level"].between(run_filter.key_min, run_filter.key_max)
     mask &= runs["faction"].isin(run_filter.factions)
-    if run_filter.affix != ALL:
-        mask &= runs["affix"].eq(run_filter.affix)
     if run_filter.classes:
         class_columns = runs[[f"{slot}_class" for slot in SLOT_ROLES]]
         for class_name in run_filter.classes:
@@ -1031,28 +1004,6 @@ def class_presence(selection: Selection, mode: str) -> pd.Series:
     if mode == "dps":
         members = members[members["role"] == "dps"]
     return members.drop_duplicates(["run", "class"]).groupby("class").size()
-
-
-def time_categories(runs: pd.DataFrame, method: str) -> pd.Series:
-    """Ordered result category (fast → slow) of each run, by selection terciles or timer reserve."""
-    if method == "reserve":
-        remaining = runs["remaining_min"]
-        labels = [
-            f"Rezerva ≥ {RESERVE_HIGH}:00",
-            f"Rezerva {RESERVE_LOW}:00–{RESERVE_HIGH}:00",
-            f"Rezerva < {RESERVE_LOW}:00",
-            "Mimo časový limit",
-        ]
-        codes = np.select([remaining >= RESERVE_HIGH, remaining >= RESERVE_LOW, remaining >= 0], [0, 1, 2], default=3)
-    else:
-        low, high = runs["clear_min"].quantile([1 / 3, 2 / 3]).tolist()
-        labels = [
-            f"Rychlé (≤ {fmt_duration(low)})",
-            f"Střední ({fmt_duration(low)}–{fmt_duration(high)})",
-            f"Pomalé (> {fmt_duration(high)})",
-        ]
-        codes = np.select([runs["clear_min"] <= low, runs["clear_min"] <= high], [0, 1], default=2)
-    return pd.Series(pd.Categorical.from_codes(codes, categories=labels, ordered=True), index=runs.index)
 
 
 @dataclass(frozen=True)
@@ -1456,10 +1407,10 @@ def build_share_figure(
     *,
     dimension: str = "tank",
     max_slices: int = 8,
-    labels: str = "percent",
+    labels: str = "label",
     class_colors: bool = True,
 ) -> ChartResult:
-    """Donut chart with the composition of the selection by a category."""
+    """Treemap with the composition of the selection by a category."""
     frame, column, class_column, unit = _share_source(selection, dimension)
     if frame.empty:
         return ChartResult(message_figure(scheme, NO_DATA))
@@ -1496,36 +1447,34 @@ def build_share_figure(
     total = int(stats["count"].sum())
     figure = base_figure(
         scheme,
-        legend={"orientation": "v", "x": 1.0, "y": 0.5, "yanchor": "middle", "xanchor": "left"},
         uniformtext={"minsize": 10, "mode": "hide"},
-        margin={"l": 12, "r": 12, "t": 24, "b": 12},
+        margin={"l": 12, "r": 12, "t": 36, "b": 12},
     )
     figure.add_trace(
-        go.Pie(
+        go.Treemap(
             labels=stats.index.astype(str),
+            parents=[""] * len(stats),
             values=stats["count"],
-            hole=0.55,
             sort=False,
-            direction="clockwise",
-            textinfo={"none": "none", "percent": "percent", "label": "label+percent"}[labels],
-            textposition="inside",
-            insidetextorientation="horizontal",
+            textinfo={"none": "none", "percent": "percent entry", "label": "label+percent entry"}[labels],
             marker={"colors": colors, "line": {"color": scheme.surface, "width": 2}},
             customdata=np.column_stack([stats["count"].map(fmt_int), stats["median_time"].map(fmt_duration)]),
             hovertemplate=(
                 "<b>%{label}</b><br>Počet " + unit + ": %{customdata[0]}"
-                + "<br>Podíl: %{percent}<br>Medián času: %{customdata[1]}<extra></extra>"
+                + "<br>Podíl: %{percentEntry:.1%}<br>Medián času: %{customdata[1]}<extra></extra>"
             ),
         )
     )
     figure.add_annotation(
-        text=f"<b>{fmt_int(total)}</b><br>{runs_word(total) if unit == 'runů' else unit}",
-        x=0.5,
-        y=0.5,
+        text=f"Celkem: <b>{fmt_int(total)}</b> {runs_word(total) if unit == 'runů' else unit}",
+        x=0,
+        y=1.06,
         xref="paper",
         yref="paper",
+        xanchor="left",
+        yanchor="bottom",
         showarrow=False,
-        font={"size": 16, "color": scheme.text},
+        font={"size": 13, "color": scheme.muted},
     )
     return ChartResult(figure, notes)
 
@@ -1892,15 +1841,6 @@ def build_compositions_figure(
     return ChartResult(figure, notes)
 
 
-def with_alpha(color: str, alpha: float) -> str:
-    """Return a hex or ``rgb()`` colour as an ``rgba()`` string."""
-    if color.startswith("#"):
-        red, green, blue = hex_to_rgb(color)
-    else:
-        red, green, blue = (round(float(value)) for value in unlabel_rgb(color)[:3])
-    return f"rgba({red}, {green}, {blue}, {alpha})"
-
-
 def class_color(scheme: ColorScheme, class_name: str, class_colors: bool) -> str:
     """In-game class colour or a stable colour from the scheme palette."""
     if class_colors:
@@ -2123,135 +2063,6 @@ def build_chord_figure(
     return ChartResult(figure, notes)
 
 
-def build_flow_figure(
-    selection: Selection,
-    scheme: ColorScheme,
-    *,
-    stages: str = "tank_healer_time",
-    detail: str = "class",
-    timing: str = "terciles",
-    class_colors: bool = True,
-) -> ChartResult:
-    """Sankey diagram linking team roles, key levels and result categories of the same runs."""
-    runs = selection.runs
-    if runs.empty:
-        return ChartResult(message_figure(scheme, NO_DATA))
-    total_runs = len(runs)
-    notes = [
-        Alert(
-            "info",
-            "Šířka pásu odpovídá počtu runů. Graf nezachycuje pohyb hráčů, ale propojuje kategorie týchž runů.",
-        )
-    ]
-
-    layers: list[tuple[str, pd.Series, list[str], list[str]]] = []  # (stage, values per run, order, colours)
-    for stage in FLOW_STAGE_COLUMNS[stages]:
-        if stage in ("tank", "healer"):
-            values = runs[f"{stage}_class" if detail == "class" else f"{stage}_label"]
-            order = values.value_counts().index.tolist()
-            class_of = dict(zip(values, runs[f"{stage}_class"], strict=True))
-            colors = [class_color(scheme, class_of[value], class_colors) for value in order]
-        elif stage == "key":
-            values = runs["key_label"]
-            order = category_order(runs, "key_label")
-            colors = scheme.ordinal_colors(len(order))
-        else:
-            values = time_categories(runs, timing)
-            semantic = [scheme.info, scheme.warning, scheme.danger, scheme.muted]
-            order = [label for label in values.cat.categories if (values == label).any()]
-            colors = [semantic[values.cat.categories.get_loc(label)] for label in order]
-            values = values.astype(str)
-            if timing == "reserve":
-                notes.append(
-                    Alert(
-                        "info",
-                        f"Výsledný čas je rozdělen podle rezervy do časového limitu klíče "
-                        f"(≥ {RESERVE_HIGH} min, {RESERVE_LOW}–{RESERVE_HIGH} min, < {RESERVE_LOW} min).",
-                    )
-                )
-            else:
-                notes.append(Alert("info", "Výsledný čas je rozdělen na třetiny podle časů aktuálního výběru."))
-            if "key" not in FLOW_STAGE_COLUMNS[stages] and runs["mythic_level"].nunique() > 1:
-                notes.append(
-                    Alert(
-                        "info",
-                        "Časy závisí na úrovni klíče – pro férové srovnání zužte filtr úrovně klíče na jednu hodnotu.",
-                    )
-                )
-        layers.append((stage, values, order, colors))
-
-    labels, node_colors, node_data, node_x, node_y, index = [], [], [], [], [], {}
-    # Explicit node centres keep the natural order (frequency, key level, fast → slow) in every column;
-    # the scale leaves room for the gaps Plotly puts between nodes.
-    gap = 0.03
-    scale = 1 - gap * (max(len(order) for _, _, order, _ in layers) - 1)
-    for position, (stage, values, order, colors) in enumerate(layers):
-        counts = values.value_counts()
-        cursor = 0.0
-        for value, color in zip(order, colors, strict=True):
-            index[(position, value)] = len(labels)
-            labels.append(f"{FLOW_STAGE_PREFIXES[stage]}: {value}")
-            node_colors.append(color)
-            count = int(counts[value])
-            node_data.append([f"{fmt_int(count)} {runs_word(count)}", fmt_pct(count / total_runs * 100)])
-            height = count / total_runs * scale
-            node_x.append(min(max(position / (len(layers) - 1), 0.001), 0.999))
-            node_y.append(min(max(cursor + height / 2, 0.001), 0.999))
-            cursor += height + gap
-
-    sources, targets, values_, link_colors, link_data = [], [], [], [], []
-    for position in range(len(layers) - 1):
-        frame = pd.DataFrame(
-            {"source": layers[position][1], "target": layers[position + 1][1], "clear_min": runs["clear_min"]}
-        )
-        grouped = frame.groupby(["source", "target"], observed=True)
-        flows = pd.DataFrame({"count": grouped.size(), "median_time": grouped["clear_min"].median()}).reset_index()
-        for row in flows.itertuples(index=False):
-            source = index[(position, row.source)]
-            sources.append(source)
-            targets.append(index[(position + 1, row.target)])
-            values_.append(int(row.count))
-            link_colors.append(with_alpha(node_colors[source], 0.35))
-            link_data.append(
-                [
-                    f"{fmt_int(row.count)} {runs_word(int(row.count))}",
-                    fmt_pct(row.count / total_runs * 100),
-                    fmt_duration(row.median_time),
-                ]
-            )
-
-    figure = base_figure(scheme, margin={"l": 8, "r": 8, "t": 12, "b": 8})
-    figure.add_trace(
-        go.Sankey(
-            arrangement="snap",
-            textfont={"color": scheme.text, "size": 12},
-            node={
-                "label": labels,
-                "color": node_colors,
-                "x": node_x,
-                "y": node_y,
-                "pad": 12,
-                "thickness": 16,
-                "line": {"color": scheme.border_strong, "width": 0.5},
-                "customdata": node_data,
-                "hovertemplate": "<b>%{label}</b><br>%{customdata[0]} (%{customdata[1]} výběru)<extra></extra>",
-            },
-            link={
-                "source": sources,
-                "target": targets,
-                "value": values_,
-                "color": link_colors,
-                "customdata": link_data,
-                "hovertemplate": (
-                    "%{source.label} → %{target.label}<br><b>%{customdata[0]}</b> (%{customdata[1]} výběru)<br>"
-                    "Medián času: %{customdata[2]}<extra></extra>"
-                ),
-            },
-        )
-    )
-    return ChartResult(figure, notes)
-
-
 # =============================================================================
 # 5. Dash layout
 # =============================================================================
@@ -2264,7 +2075,7 @@ PAGES: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("Specializace a třídy", ("leaders", "share")),
     ("Časy a výkon", ("dist", "scatter")),
     ("Složení týmů", ("comps",)),
-    ("Vazby a toky", ("chord", "flow")),
+    ("Vazby mezi třídami", ("chord",)),
     ("Žebříček runů", ("runs",)),
 )
 
@@ -2670,7 +2481,18 @@ def _header(scheme_key: str) -> html.Header:
             html.Div(
                 [
                     html.H1(["Pit of Saron ", html.Span("Dashboard")]),
-                    html.P("Analýza týmových Mythic+ runů dungeonu Pit of Saron (World of Warcraft) z Raider.IO API"),
+                    html.P(
+                        [
+                            "Analýza týmových Mythic+ runů dungeonu Pit of Saron (World of Warcraft) z ",
+                            html.A(
+                                "Raider.IO",
+                                href="https://raider.io/api",
+                                target="_blank",
+                                rel="noopener noreferrer",
+                            ),
+                            " API",
+                        ]
+                    ),
                 ],
                 className="brand",
             ),
@@ -2740,7 +2562,6 @@ def _filter_panel(data: RunData, default: RunFilter) -> html.Section:
         {"label": f"{FACTION_LABELS.get(code, code)} ({fmt_int(faction_counts[code])})", "value": code}
         for code in bounds.factions
     ]
-    affix_options = {ALL: "Vše", **{affix: affix for affix in bounds.affixes}}
     return html.Section(
         className="filter-panel",
         children=[
@@ -2793,7 +2614,6 @@ def _filter_panel(data: RunData, default: RunFilter) -> html.Section:
                             inline=True, className="options",
                         ),
                     ),
-                    control("Affix týdne", radio("f-affix", affix_options, ALL)),
                     control(
                         "Třídy v týmu (všechny vybrané)",
                         dcc.Dropdown(
@@ -2860,8 +2680,8 @@ def _cards(classes: Sequence[str]) -> dict[str, html.Section]:
             "Složení vybraných runů podle zvolené kategorie.",
             [
                 control("Kategorie", dropdown("share-dimension", SHARE_DIMENSIONS, "tank")),
-                control("Popisky", radio("share-labels", SHARE_LABELS, "percent")),
-                control("Max. výsečí", slider("share-slices", 3, 12, 8, 1, (3, 6, 9, 12)), class_name="slider"),
+                control("Popisky", radio("share-labels", SHARE_LABELS, "label")),
+                control("Max. dlaždic", slider("share-slices", 3, 12, 8, 1, (3, 6, 9, 12)), class_name="slider"),
                 control("Barvy", toggle("share-colors", "Herní barvy tříd", True)),
             ],
         ),
@@ -2935,17 +2755,6 @@ def _cards(classes: Sequence[str]) -> dict[str, html.Section]:
                     ),
                 ),
                 control("Barvy", toggle("chord-colors", "Herní barvy tříd", True)),
-            ],
-        ),
-        chart_card(
-            "flow",
-            "Tok složení k výsledku",
-            "Sankeyův diagram – jak se runy větví podle rolí a jak dopadly.",
-            [
-                control("Vrstvy", dropdown("flow-stages", FLOW_STAGES, "tank_healer_time")),
-                control("Detail", radio("flow-detail", FLOW_DETAIL, "class")),
-                control("Kategorie času", dropdown("flow-timing", FLOW_TIMING, "terciles")),
-                control("Barvy", toggle("flow-colors", "Herní barvy tříd", True)),
             ],
         ),
     ]
@@ -3138,7 +2947,6 @@ def register_callbacks(app: Dash, data: RunData) -> None:
         Output("f-date-end", "value"),
         Output("f-keys", "value"),
         Output("f-factions", "value"),
-        Output("f-affix", "value"),
         Output("f-classes", "value"),
         Output("f-ilvl", "value"),
         Output("f-player", "value"),
@@ -3149,7 +2957,7 @@ def register_callbacks(app: Dash, data: RunData) -> None:
         default = RunFilter.default(bounds)
         return (
             default.start, default.end, [default.key_min, default.key_max],
-            list(default.factions), ALL, [], None, "",
+            list(default.factions), [], None, "",
         )
 
     @app.callback(
@@ -3160,15 +2968,14 @@ def register_callbacks(app: Dash, data: RunData) -> None:
         Input("f-date-end", "value"),
         Input("f-keys", "value"),
         Input("f-factions", "value"),
-        Input("f-affix", "value"),
         Input("f-classes", "value"),
         Input("f-ilvl", "value"),
         Input("f-player", "value"),
     )
-    def update_filters(start, end, key_range, factions, affix, classes, min_ilvl, player):
+    def update_filters(start, end, key_range, factions, classes, min_ilvl, player):
         run_filter, alerts = build_filter(
             bounds, start=start, end=end, key_range=key_range, factions=factions,
-            affix=affix, classes=classes, min_ilvl=min_ilvl, player=player,
+            classes=classes, min_ilvl=min_ilvl, player=player,
         )
         selection = select(run_filter)
         alerts.extend(describe_selection(selection, run_filter))
@@ -3228,11 +3035,11 @@ def register_callbacks(app: Dash, data: RunData) -> None:
         Input("share-colors", "value"),
     )
     def update_share(filters, scheme_key, dimension, labels, slices, colors):
-        slices, alert = coerce_int(slices, minimum=3, maximum=12, default=8, label="Max. výsečí")
+        slices, alert = coerce_int(slices, minimum=3, maximum=12, default=8, label="Max. dlaždic")
         return chart(
             build_share_figure, filters, scheme_key, [alert],
             dimension=choice(dimension, SHARE_DIMENSIONS, "tank"),
-            labels=choice(labels, SHARE_LABELS, "percent"),
+            labels=choice(labels, SHARE_LABELS, "label"),
             max_slices=slices,
             class_colors=bool(colors),
         )
@@ -3348,28 +3155,6 @@ def register_callbacks(app: Dash, data: RunData) -> None:
         if name not in highlight_options:
             return no_update
         return CHORD_NONE if name == current else name
-
-    @app.callback(
-        Output("flow-graph", "figure"),
-        Output("flow-notes", "children"),
-        Output("flow-timing", "disabled"),
-        Input(FILTER_STORE, "data"),
-        Input("scheme", "value"),
-        Input("flow-stages", "value"),
-        Input("flow-detail", "value"),
-        Input("flow-timing", "value"),
-        Input("flow-colors", "value"),
-    )
-    def update_flow(filters, scheme_key, stages, detail, timing, colors):
-        stages = choice(stages, FLOW_STAGES, "tank_healer_time")
-        figure, notes = chart(
-            build_flow_figure, filters, scheme_key,
-            stages=stages,
-            detail=choice(detail, FLOW_DETAIL, "class"),
-            timing=choice(timing, FLOW_TIMING, "terciles"),
-            class_colors=bool(colors),
-        )
-        return figure, notes, "time" not in FLOW_STAGE_COLUMNS[stages]
 
     @app.callback(
         Output("runs-table", "children"),

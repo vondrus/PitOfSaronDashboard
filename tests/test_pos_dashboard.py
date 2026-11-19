@@ -40,7 +40,6 @@ def _filter(data: app.RunData, **overrides) -> tuple[app.RunFilter, list[app.Ale
         "end": default.end,
         "key_range": [default.key_min, default.key_max],
         "factions": list(default.factions),
-        "affix": app.ALL,
         "classes": [],
         "min_ilvl": None,
         "player": "",
@@ -166,13 +165,12 @@ def test_invalid_item_level_is_ignored(data: app.RunData, value):
 
 
 def test_filters_narrow_the_selection(data: app.RunData):
-    run_filter, alerts = _filter(data, key_range=[18, 18], classes=["Mage"], min_ilvl=275, affix="Tyrannical")
+    run_filter, alerts = _filter(data, key_range=[18, 18], classes=["Mage"], min_ilvl=275)
     assert alerts == []
     runs = app.select_runs(data, run_filter).runs
     assert not runs.empty
     assert (runs["mythic_level"] == 18).all()
     assert (runs["avg_ilvl"] >= 275).all()
-    assert (runs["affix"] == "Tyrannical").all()
     class_columns = runs[[f"{slot}_class" for slot in app.SLOT_ROLES]]
     assert class_columns.eq("Mage").any(axis=1).all()
 
@@ -240,7 +238,6 @@ BUILDER_OPTIONS = [
     (app.build_compositions_figure, {"level": app.COMPOSITION_LEVELS, "metric": app.COMPOSITION_METRICS}),
     (app.build_chord_figure, {"mode": app.CHORD_MODES, "highlight": (app.CHORD_NONE, "Monk"),
                               "class_colors": (True, False)}),
-    (app.build_flow_figure, {"stages": app.FLOW_STAGES, "detail": app.FLOW_DETAIL, "timing": app.FLOW_TIMING}),
 ]
 
 
@@ -281,7 +278,7 @@ def test_scatter_sampling(full: app.Selection):
     assert points == 500
 
 
-# --- chord and flow charts ------------------------------------------------------
+# --- chord chart ------------------------------------------------------------
 
 
 def test_class_pairs_count_each_run_once(full: app.Selection):
@@ -302,14 +299,6 @@ def test_class_presence(full: app.Selection):
     assert presence["Monk"] == with_monk
 
 
-@pytest.mark.parametrize("method", list(app.FLOW_TIMING))
-def test_time_categories_are_ordered(full: app.Selection, method):
-    categories = app.time_categories(full.runs, method)
-    assert categories.cat.ordered and len(categories) == len(full.runs)
-    medians = full.runs.groupby(categories, observed=True)["clear_min"].median()
-    assert medians.is_monotonic_increasing
-
-
 def test_chord_threshold_and_highlight(full: app.Selection):
     strict = app.build_chord_figure(full, SCHEME, min_share=app.CHORD_MAX_SHARE + 50)
     assert not strict.figure.data
@@ -325,14 +314,6 @@ def test_chord_labels_do_not_overlap():
     for right_side in (True, False):
         ys = sorted(y for x, y in positions if (x >= 0) == right_side)
         assert all(b - a >= app.CHORD_LABEL_SPACING - 1e-9 for a, b in zip(ys, ys[1:], strict=False))
-
-
-def test_flow_links_conserve_runs(full: app.Selection):
-    sankey = app.build_flow_figure(full, SCHEME, stages="tank_healer_time").figure.data[0]
-    healers = [i for i, label in enumerate(sankey.node.label) if label.startswith("Healer")]
-    incoming = sum(v for t, v in zip(sankey.link.target, sankey.link.value, strict=True) if t in healers)
-    outgoing = sum(v for s, v in zip(sankey.link.source, sankey.link.value, strict=True) if s in healers)
-    assert incoming == outgoing == len(full.runs)
 
 
 @pytest.mark.parametrize(
@@ -358,7 +339,7 @@ def test_create_app(data: app.RunData):
 
 def test_every_card_is_on_exactly_one_page():
     card_ids = [card_id for _, ids in app.PAGES for card_id in ids]
-    expected = ["timeline", "heatmap", "leaders", "share", "dist", "scatter", "comps", "chord", "flow", "runs"]
+    expected = ["timeline", "heatmap", "leaders", "share", "dist", "scatter", "comps", "chord", "runs"]
     assert sorted(card_ids) == sorted(expected)
 
 
