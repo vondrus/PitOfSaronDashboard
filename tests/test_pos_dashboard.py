@@ -272,6 +272,15 @@ def test_compositions_threshold(full: app.Selection):
     assert result.notes[0].level == "warning"
 
 
+def test_leaderboard_share_axis_shows_percent(full: app.Selection):
+    share = app.build_leaderboard_figure(full, SCHEME, dimension="player", metric="share").figure.layout.xaxis
+    assert share.ticksuffix == f"{app.NBSP}%"
+    assert share.tickformat is None  # an integer format would round the sub-percent shares of players to "0"
+    count = app.build_leaderboard_figure(full, SCHEME, dimension="player", metric="count").figure.layout.xaxis
+    assert count.tickformat == ",d"
+    assert count.ticksuffix is None
+
+
 def test_scatter_sampling(full: app.Selection):
     result = app.build_scatter_figure(full, SCHEME, max_points=500, trend=False)
     points = sum(len(trace.x) for trace in result.figure.data)

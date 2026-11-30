@@ -217,7 +217,7 @@ PitOfSaronDashboard/
 
 ## Licence
 
-Projekt je šířen pod licencí [MIT](LICENSE).
+Projekt je šířen pod licencí [MIT](LICENSE.txt).
 
 World of Warcraft je ochranná známka společnosti Blizzard Entertainment. Projekt není
 s Blizzard Entertainment ani Raider.IO nijak spojen.
