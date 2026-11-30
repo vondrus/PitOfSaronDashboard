@@ -187,6 +187,30 @@ uv run --group dev pytest
 Testy ověřují načítání a čištění dat, validaci filtrů a vstupů, všechny kombinace voleb
 u všech grafů, chování při prázdném výběru, stránkování i rozhraní příkazového řádku.
 
+## Dokumentace
+
+Soubor [`doc/Pit_of_Saron_Dashboard_Manual.pdf`](doc/Pit_of_Saron_Dashboard_Manual.pdf) je referenční
+manuál aplikace (anglicky, ve stylu referenčních manuálů balíčků jazyka R). Obsahuje úvod s přehledem
+grafů a interaktivních prvků, technické informace (závislosti, instalace, spuštění, ovládání se snímky
+obrazovky) a popis všech tříd a funkcí zdrojového souboru: umístění v kódu, účel, parametry s datovými
+typy, návratové hodnoty a příklady použití nad skutečnými daty.
+
+Manuál se generuje skriptem [`doc/manual/build_manual.py`](doc/manual/build_manual.py):
+
+```bash
+uv run --group docs doc/manual/build_manual.py            # vytvoří doc/Pit_of_Saron_Dashboard_Manual.pdf
+uv run --group docs doc/manual/build_manual.py --images   # navíc znovu pořídí snímky obrazovky
+```
+
+Parametrem `--output` (`-o`) lze zvolit jiný název nebo umístění PDF; relativní cesta se bere od
+aktuálního adresáře.
+
+Názvy, čísla řádků, signatury a typy se berou přímo ze zdrojového kódu, popisy z adresáře
+`doc/manual/reference/` a všechny příklady se při sestavení spustí nad `pos_data.csv`. Sestavení
+skončí chybou, pokud některá třída, funkce nebo parametr není popsán nebo některý příklad selže.
+K sestavení je potřeba XeLaTeX (TeX Live) s fonty TeX Gyre a DejaVu Sans Mono; pro snímky
+obrazovky navíc Google Chrome.
+
 ## Struktura projektu
 
 ``` plaintext
@@ -195,6 +219,16 @@ PitOfSaronDashboard/
 ├── pos_data.csv              # data z Raider.IO
 ├── tests/
 │   └── test_pos_dashboard.py # automatické testy
+├── doc/
+│   ├── Pit_of_Saron_Dashboard_Manual.pdf    # referenční manuál (dokumentace ke kódu)
+│   ├── Pit_of_Saron_Dashboard_Proposal.pdf  # původní návrh dashboardu
+│   └── manual/               # zdroje manuálu
+│       ├── build_manual.py   # generátor (kód + popisy + příklady → LaTeX → PDF)
+│       ├── make_images.py    # snímky obrazovky a obrázky grafů
+│       ├── manual.tex        # sazba (XeLaTeX)
+│       ├── chapters/         # ručně psané kapitoly
+│       ├── reference/        # popisy tříd a funkcí
+│       └── img/              # snímky obrazovky
 ├── pyproject.toml            # metadata projektu a závislosti
 ├── uv.lock                   # zamčené verze závislostí pro uv
 ├── requirements.txt          # závislosti pro pip

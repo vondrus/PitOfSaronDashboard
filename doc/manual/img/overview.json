@@ -1,0 +1,42 @@
+[
+  {
+    "label": "title and data source",
+    "x": 0.348720703125,
+    "y": 0.025
+  },
+  {
+    "label": "colour scheme switch",
+    "x": 0.68169921875,
+    "y": 0.03411458333333333
+  },
+  {
+    "label": "global filters with the status line",
+    "x": 0.046162109375,
+    "y": 0.09947102864583333
+  },
+  {
+    "label": "notes about the data and the controls",
+    "x": 0.174375,
+    "y": 0.6400227864583333
+  },
+  {
+    "label": "key indicators (KPI)",
+    "x": 0.19875,
+    "y": 0.122802734375
+  },
+  {
+    "label": "page tabs and the Previous/Next buttons",
+    "x": 0.19875,
+    "y": 0.19091796875
+  },
+  {
+    "label": "local controls of a chart",
+    "x": 0.209375,
+    "y": 0.3453776041666667
+  },
+  {
+    "label": "the chart itself",
+    "x": 0.209375,
+    "y": 0.6921630859375
+  }
+]

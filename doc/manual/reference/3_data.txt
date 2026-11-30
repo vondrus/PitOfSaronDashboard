@@ -1,0 +1,484 @@
+The data layer uses pandas only; nothing in it depends on Dash or Plotly, which is why it can be tested and used on its own. It loads and cleans the CSV file, validates the global filter, selects the matching runs and computes all aggregations, the key indicators and the rows of the run table.
+
+Problems never travel upwards as arbitrary exceptions. A data file that cannot be used raises [[DataLoadError]], which the command-line interface reports. Everything the user can recover from (a value out of range, a reversed period, an empty selection) is returned as a list of [[Alert]] objects that the page displays.
+
+Two tables are kept in memory. The *runs* table has one row per run with all columns of the CSV file and the derived columns added by [[prepare_runs]]. The *members* table, built by [[build_members]], has one row per team member, i.e. five rows per run.
+
+== DataLoadError
+title: The data file cannot be turned into a usable dataset
+desc:
+  Raised by [[load_run_data]] when the file does not exist, is not a file, is empty, cannot be parsed as CSV, lacks a required column or contains no valid run. The message is in Czech and ready to be shown to the user; [[main]] prints it and exits with code 1.
+see: load_run_data, main
+example:
+  try:
+      app.load_run_data("no_such_file.csv")
+  except app.DataLoadError as error:
+      print(error)
+  issubclass(app.DataLoadError, RuntimeError)
+
+== Alert
+title: A message for the user
+desc:
+  A user-facing message with a severity. Validation functions and figure builders return alerts instead of raising exceptions; [[render_alerts]] turns them into coloured boxes on the page.
+field level: Severity: `"info"`, `"warning"` or `"error"`.
+field message: Czech text shown to the user.
+see: render_alerts, build_filter, coerce_int, ChartResult
+example:
+  alert = app.Alert("warning", "Rozsah úrovně klíče je neplatný; použit celý rozsah.")
+  alert.level, alert.message
+  # alerts usually come from validation, here for a period given in the wrong order
+  reversed_period = {**controls, "start": "2026-04-20", "end": "2026-04-10"}
+  _, alerts = app.build_filter(data.bounds, **reversed_period)
+  alerts
+
+== DataBounds
+title: Value ranges of the dataset
+desc:
+  The ranges and distinct values found in the data. The filter controls take their limits and options from it, and [[build_filter]] validates incoming values against it. It is computed once by [[compute_bounds]] when the data is loaded.
+field dates: All days (local midnight) on which at least one run was completed, in ascending order.
+field key_min: Lowest key level in the data.
+field key_max: Highest key level in the data.
+field ilvl_min: Lowest average item level of a team, rounded down.
+field ilvl_max: Highest average item level of a team, rounded up.
+field factions: Faction codes, the most frequent first.
+field classes: Names of all character classes in alphabetical order.
+see: compute_bounds, RunFilter.default, build_filter
+example:
+  bounds = data.bounds
+  bounds.key_min, bounds.key_max, bounds.ilvl_min, bounds.ilvl_max
+  bounds.factions
+  len(bounds.dates), str(bounds.dates[0].date()), str(bounds.dates[-1].date())
+  bounds.classes
+
+== RunData
+title: The loaded and cleaned dataset
+desc:
+  Everything [[load_run_data]] produces: the two tables, their value ranges and facts about the import. One instance is created at start-up and shared by all callbacks; it is never modified afterwards.
+field runs: One row per run: the columns of the CSV file plus the derived columns described in [[prepare_runs]].
+field members: One row per team member (five per run), see [[build_members]].
+field bounds: Value ranges used by the filter controls.
+field source: Path of the CSV file the data was read from.
+field timezone: IANA time zone in which days, weekdays and hours were evaluated.
+field season: Czech label of the most frequent season code, or a dash when the file has no season column.
+field dropped_rows: Number of invalid or duplicated rows that were left out.
+field missing_ilvl: Number of team members whose item level is unknown.
+details:
+  The class is declared with `eq=False`, so two instances are compared by identity. A generated `__eq__` would compare the DataFrames with `==`, which does not produce a single truth value.
+see: load_run_data, Selection, DataBounds
+example:
+  data.source.name, data.timezone, data.season
+  data.runs.shape, data.members.shape
+  data.dropped_rows, data.missing_ilvl
+
+== RunFilter
+title: The validated global filter
+desc:
+  The state of the global filters after validation. Every chart, the key indicators and the run table are computed from the runs that match one such filter.
+
+  All fields are plain JSON types (dates are ISO strings), so the filter can travel through the `dcc.Store` of the page, and tuples are used instead of lists so that the object is hashable. Hashability lets the callbacks cache the selected runs per filter (see [[register_callbacks]]).
+field start: First day of the period as `YYYY-MM-DD`.
+field end: Last day of the period as `YYYY-MM-DD` (inclusive).
+field key_min: Lowest accepted key level.
+field key_max: Highest accepted key level.
+field factions: Accepted faction codes. An empty tuple matches no run.
+field classes: Classes that must all be present in the team. An empty tuple means no restriction.
+field min_ilvl: Minimum average item level of the team, or `None` for no restriction.
+field player: Part of a player name that must occur in the team (case-insensitive), or an empty string.
+see: build_filter, RunFilter.default, RunFilter.to_store, RunFilter.from_store, filter_runs
+example:
+  everything
+  values = {**controls, "key_range": [20, 22], "classes": ["Mage"]}
+  narrow, alerts = app.build_filter(data.bounds, **values)
+  narrow.key_min, narrow.key_max, narrow.classes
+  # equal filters have equal hashes, so they can serve as cache keys
+  restored = app.RunFilter.from_store(narrow.to_store())
+  narrow == restored, hash(narrow) == hash(restored)
+
+== RunFilter.default
+title: The filter that matches the whole dataset
+desc:
+  Creates the filter that corresponds to the initial state of the filter controls: the whole period, all key levels, all factions, no required class, no minimum item level and no player. The page starts with it and the button "Zrušit filtry" returns to it.
+arg bounds: Value ranges of the dataset.
+value: The unrestricted filter.
+see: DataBounds, reset_filters
+example:
+  default = app.RunFilter.default(data.bounds)
+  default.start, default.end, default.key_min, default.key_max
+  len(app.filter_runs(data.runs, default)) == len(data.runs)
+
+== RunFilter.to_store
+title: Convert the filter to a JSON-serialisable dictionary
+desc:
+  Returns the fields of the filter as a dictionary that Dash can serialise to JSON and keep in the `dcc.Store` of the page. Only this small description of the filter is sent to the browser; the data itself stays on the server.
+value: Dictionary with one item per field of the filter.
+see: RunFilter.from_store, update_filters
+example:
+  import json
+  stored = everything.to_store()
+  stored
+  len(json.dumps(stored))
+
+== RunFilter.from_store
+title: Recreate the filter from its stored form
+desc:
+  The inverse of [[RunFilter.to_store]]. JSON has no tuples, so the lists that come back from the browser are converted to tuples again; the restored filter is therefore equal to the original one and hashable.
+arg data: Dictionary produced by `to_store()`, possibly after a round trip through JSON.
+value: The restored filter.
+see: RunFilter.to_store
+example:
+  import json
+  from_browser = json.loads(json.dumps(everything.to_store()))
+  from_browser["factions"]
+  restored = app.RunFilter.from_store(from_browser)
+  restored.factions, restored == everything
+
+== Selection
+title: The runs that match a filter
+desc:
+  The filtered subset of the dataset: the matching runs and the rows of their team members. It is the input of every figure builder, of [[compute_kpis]] and of the run table.
+field runs: Matching rows of the runs table.
+field members: Rows of the members table that belong to the matching runs.
+field total_runs: Size of the whole dataset, used for texts such as "x of y runs".
+field timezone: Time zone of the dataset, shown in the hour axis of the heatmap.
+see: select_runs, Selection.empty, RunData
+example:
+  len(selection.runs), len(selection.members), selection.total_runs, selection.timezone
+  high, _ = app.build_filter(data.bounds, **{**controls, "key_range": [21, 22]})
+  subset = app.select_runs(data, high)
+  len(subset.runs), len(subset.members)
+
+== Selection.empty
+title: Does the selection contain no run?
+desc:
+  Tells whether no run matches the filter. Figure builders test it first and return a message figure instead of empty axes.
+value: `True` when the selection has no runs.
+see: message_figure, describe_selection
+example:
+  selection.empty
+  nobody, _ = app.build_filter(data.bounds, **{**controls, "player": "Arthas Menethil"})
+  app.select_runs(data, nobody).empty
+
+== load_run_data
+title: Load, validate and prepare the CSV file
+desc:
+  The entry point of the data layer. It reads the CSV export of Raider.IO runs, checks that all required columns are present, cleans the rows and adds the derived columns ([[prepare_runs]]), builds the members table ([[build_members]]) and collects the value ranges ([[compute_bounds]]).
+arg path: Path of the CSV file.
+arg timezone: IANA name of the time zone in which days, weekdays and hours are evaluated.
+value: The prepared dataset.
+raises: [[DataLoadError]] with a Czech message when the file is missing, is not a file, is empty, cannot be parsed, lacks a required column (all missing columns are listed at once) or contains no valid run.
+see: RunData, prepare_runs, main
+example:
+  utc = app.load_run_data(app.DEFAULT_DATA_PATH, timezone="UTC")
+  len(utc.runs), utc.timezone, utc.season
+  # the time zone decides to which hour and day a run is counted
+  int(data.runs["hour"].mode()[0]), int(utc.runs["hour"].mode()[0])
+
+== _sorted_join
+title: Order-independent key of several columns
+desc:
+  Joins the values of several columns of each row in alphabetical order. It is used for the three DPS slots: their order in the data is arbitrary, so teams with the same three DPS specialisations must get the same key whatever the slot order.
+arg frame: Table with the columns to join.
+arg columns: Names of the columns whose values are joined.
+value: A series with the index of `frame`; each value is the sorted values joined by a comma and a space.
+see: prepare_runs, build_compositions_figure
+example:
+  columns = ["dps_1_class", "dps_2_class", "dps_3_class"]
+  data.runs.loc[0, columns].tolist()
+  app._sorted_join(data.runs.loc[[0]], columns).iloc[0]
+
+== prepare_runs
+title: Clean the raw rows and add derived columns
+desc:
+  Turns the raw CSV table into the runs table used everywhere else. All derived columns are computed here, once at start-up, so the callbacks only filter and aggregate.
+arg raw: Table as read from the CSV file; it must contain the columns of `REQUIRED_COLUMNS`.
+arg timezone: IANA name of the time zone for the calendar columns.
+value: The cleaned runs table sorted by completion time, and the number of rows that were dropped.
+details:
+  A row is kept only when it has a valid completion time, a key level of at least 2, positive clear time and time limit, and a run identifier that has not occurred before. Malformed dates and numbers do not stop the import; they make the row invalid.
+
+  Missing texts become "Neuvedeno" and an item level of 0, which Raider.IO reports for an unknown item level, becomes a missing value.
+
+  Derived columns:
+
+  - `run` – position of the run in chronological order; it links the runs and members tables,
+  - `<slot>_label` – specialisation and class of a member, e.g. `Frost Mage`,
+  - `completed_local`, `date`, `week_start` (Monday), `weekday`, `hour` – completion time in the chosen time zone,
+  - `clear_min`, `timer_min`, `remaining_min` – clear time, time limit and their difference in minutes,
+  - `avg_ilvl` – mean item level of the team, ignoring unknown values,
+  - `key_label`, `faction_label`, `affix` – display forms of the key level, the faction and the first weekly modifier,
+  - `dps_specs`, `dps_classes` – order-independent keys of the DPS trio (see [[_sorted_join]]),
+  - `player_search` – lower-cased names of all five members for the player filter.
+see: load_run_data, build_members
+example:
+  import pandas as pd
+  raw = pd.read_csv(app.DEFAULT_DATA_PATH, low_memory=False)
+  runs, dropped = app.prepare_runs(raw, "Europe/Prague")
+  raw.shape, runs.shape, dropped
+  sorted(set(runs.columns) - set(raw.columns))
+
+== build_members
+title: Reshape runs into one row per team member
+desc:
+  The runs table is wide: each row holds five team slots. Rankings by specialisation, class, player or race need every member as a separate row, so that a plain `groupby` works whatever slot a member occupies. This function produces that long table.
+arg runs: The runs table produced by [[prepare_runs]].
+value: Table with five rows per run and the columns `run`, `clear_min`, `remaining_min`, `mythic_level`, `role`, `name`, `race`, `class`, `spec`, `label`, `ilvl` and `player` (name followed by the class in parentheses).
+see: prepare_runs, build_leaderboard_figure
+example:
+  members = app.build_members(data.runs)
+  len(members) == 5 * len(data.runs)
+  members["role"].value_counts().to_dict()
+  members.loc[members["run"] == 0, ["role", "name", "label", "ilvl"]]
+
+== compute_bounds
+title: Collect the value ranges of the dataset
+desc:
+  Finds the days, key levels, item levels, factions and classes that occur in the data. The result drives the limits and options of the filter controls and the validation of their values.
+arg runs: The runs table.
+arg members: The members table.
+value: The value ranges.
+see: DataBounds, load_run_data
+example:
+  app.compute_bounds(data.runs, data.members) == data.bounds
+  high = data.runs[data.runs["mythic_level"] >= 20]
+  bounds = app.compute_bounds(high, data.members[data.members["run"].isin(high["run"])])
+  bounds.key_min, bounds.key_max, len(bounds.dates)
+
+== _parse_date
+title: Parse a date of the period filter and clamp it to the data
+desc:
+  Converts the value of a date control to a timestamp. A missing value yields the fallback. An unreadable value yields the fallback and a warning. A date outside the range of the data is moved to the nearest day of the range and reported, so that the dashboard keeps showing data and the user learns which date was used.
+arg value: Raw value of the control, normally an ISO date string.
+arg fallback: Date used when the value is missing or unreadable.
+arg label: Czech name of the control for the messages.
+arg bounds: Value ranges of the dataset.
+arg alerts: List to which warnings are appended.
+value: The date to use (midnight, without a time zone).
+see: build_filter
+example:
+  bounds, alerts = data.bounds, []
+  str(app._parse_date("2026-04-10", bounds.dates[0], "Počáteční datum", bounds, alerts).date())
+  # outside the data: clamped to the last day and reported
+  str(app._parse_date("2030-01-01", bounds.dates[-1], "Koncové datum", bounds, alerts).date())
+  str(app._parse_date("yesterday", bounds.dates[0], "Počáteční datum", bounds, alerts).date())
+  [alert.message for alert in alerts]
+
+== build_filter
+title: Validate the filter controls and build a RunFilter
+desc:
+  Takes the raw values of the seven global filter controls and returns a validated [[RunFilter]] together with the messages for the user. The values come from the browser, so none of them is trusted.
+
+  Problems that can be repaired are repaired and reported as warnings: a reversed period is swapped, dates and key levels are clamped to the data, unknown classes are ignored, an unusable minimum item level switches that filter off and a too long player name is cut. Input that cannot match any run is reported as an error and deliberately yields a filter with an empty selection: no faction selected, or more required classes than a team has members.
+arg bounds: Value ranges of the dataset.
+arg start: First day of the period; `None` means the first day of the data.
+arg end: Last day of the period; `None` means the last day of the data.
+arg key_range: Two key levels in any order.
+arg factions: Selected faction codes.
+arg classes: Classes that must all be in the team.
+arg min_ilvl: Minimum average item level, or `None`/an empty string for no restriction.
+arg player: Part of a player name, or an empty value.
+value: The validated filter and the list of alerts (empty when everything was valid).
+see: RunFilter, filter_runs, describe_selection, update_filters
+example:
+  run_filter, alerts = app.build_filter(data.bounds, **controls)
+  run_filter == everything, alerts
+  # a reversed period, key levels outside the data and an unknown class
+  wrong = {"start": "2026-04-20", "end": "2026-04-10", "key_range": [10, 18],
+           "classes": ["Mage", "Bard"]}
+  run_filter, alerts = app.build_filter(data.bounds, **{**controls, **wrong})
+  run_filter.start, run_filter.end, run_filter.key_min, run_filter.key_max, run_filter.classes
+  for alert in alerts:
+      print(f"{alert.level}: {alert.message}")
+
+== filter_runs
+title: Rows of the runs table that match a filter
+desc:
+  Applies a validated filter to the runs table. All conditions are combined with AND; in particular every required class must be played by at least one of the five members. The player name is searched as a literal substring, never as a regular expression.
+arg runs: The runs table.
+arg run_filter: The validated filter.
+value: The matching rows of `runs` (a view of the same table, in the same order).
+see: select_runs, build_filter
+example:
+  values = {**controls, "classes": ["Mage", "Priest"], "min_ilvl": 280}
+  run_filter, _ = app.build_filter(data.bounds, **values)
+  matching = app.filter_runs(data.runs, run_filter)
+  len(matching), len(data.runs)
+  bool((matching["avg_ilvl"] >= 280).all())
+
+== select_runs
+title: Apply a filter to the dataset
+desc:
+  Filters the runs with [[filter_runs]] and takes the rows of the members table that belong to the matching runs, so both tables of the result always describe the same runs.
+arg data: The dataset.
+arg run_filter: The validated filter.
+value: The selection.
+see: Selection, filter_runs, register_callbacks
+example:
+  run_filter, _ = app.build_filter(data.bounds, **{**controls, "player": "kombat"})
+  chosen = app.select_runs(data, run_filter)
+  len(chosen.runs), len(chosen.members), chosen.total_runs
+  found = chosen.members["name"]
+  sorted(found[found.str.casefold().str.contains("kombat")].unique())
+
+== describe_selection
+title: Explain an empty or a very small selection
+desc:
+  Produces the message shown under the filters when the selection needs a comment: an error when no run matches (with a specific text when a player was searched for) and a warning when fewer than `SMALL_SELECTION` runs match, because statistics of so few runs are unreliable.
+arg selection: The selection to describe.
+arg run_filter: The filter that produced it.
+value: A list with one alert, or an empty list for a sufficiently large selection.
+see: build_filter, render_status
+example:
+  nobody, _ = app.build_filter(data.bounds, **{**controls, "player": "Arthas Menethil"})
+  app.describe_selection(app.select_runs(data, nobody), nobody)
+  top, _ = app.build_filter(data.bounds, **{**controls, "key_range": [21, 22]})
+  app.describe_selection(app.select_runs(data, top), top)
+  app.describe_selection(selection, everything)
+
+== coerce_int
+title: Validate a whole number entered by the user
+desc:
+  Used for the numeric inputs and sliders of the charts. A wrong value never breaks a chart: a missing or non-numeric value is replaced by the default, a value outside the allowed range by the nearest allowed value, and the returned alert tells the user what happened.
+arg value: Raw value of the control.
+arg minimum: Smallest allowed value.
+arg maximum: Largest allowed value.
+arg default: Value used when `value` is missing or is not a whole number.
+arg label: Czech name of the control for the message.
+value: The value to use and a warning, or `None` in place of the warning when the value was valid.
+see: choice, step_page
+example:
+  app.coerce_int(12, minimum=3, maximum=25, default=12, label="Počet položek")
+  app.coerce_int(5000, minimum=1, maximum=1000, default=10, label="Min. počet runů")
+  app.coerce_int("abc", minimum=1, maximum=100, default=15, label="Počet řádků")
+
+== choice
+title: Accept only a known option
+desc:
+  Returns the value when it is one of the keys of an option dictionary and the default otherwise. The callbacks pass every dropdown and radio value through it before the value is used as a dictionary key or a column name, so a manipulated request cannot select anything that the page does not offer.
+arg value: Raw value of the control.
+arg options: Dictionary whose keys are the allowed values.
+arg default: Value returned for anything else.
+value: `value` or `default`.
+see: coerce_int, register_callbacks
+example:
+  app.choice("median_time", app.LEADER_METRICS, "count")
+  app.choice("no_such_metric", app.LEADER_METRICS, "count")
+  app.choice(None, app.SCHEMES, app.DEFAULT_SCHEME)
+
+== aggregate_runs
+title: Compute all metrics for groups of runs
+desc:
+  Groups a table and computes every metric of the registry `METRICS` that can be derived from a group: number of runs, median and best clear time, median time reserve, mean and highest key level and mean item level. All metrics are computed in one pass, so a chart can sort by one of them and still show the others in its hover text.
+arg frame: The runs table or the members table.
+arg by: Column or columns to group by.
+arg ilvl_column: Column with the item level: `avg_ilvl` in the runs table, `ilvl` in the members table.
+value: Table indexed by the groups with the columns `count`, `median_time`, `best_time`, `median_remaining`, `mean_key`, `max_key` and `mean_ilvl`. Only groups that occur are returned, in order of first appearance.
+see: Metric, build_leaderboard_figure, build_timeline_figure, build_compositions_figure
+example:
+  stats = app.aggregate_runs(data.runs, "key_label", ilvl_column="avg_ilvl")
+  stats.sort_index().round(2)
+
+== category_order
+title: Natural order of the categories of a column
+desc:
+  Returns the categories of a column in the order in which charts should present them: key levels in ascending numeric order, all other categories from the most frequent one.
+arg frame: The runs table (it must contain `mythic_level` when key levels are ordered).
+arg column: Name of the categorical column; `key_label` is treated specially.
+value: List of category labels.
+see: build_timeline_figure, build_distribution_figure, build_scatter_figure
+example:
+  app.category_order(data.runs, "key_label")
+  app.category_order(data.runs, "faction_label")
+  app.category_order(data.runs, "tank_label")[:3]
+
+== class_pairs
+title: How often two classes play together
+desc:
+  Counts the runs in which a pair of classes occurs and computes the median clear time of those runs. It provides the links of the chord diagram.
+arg selection: The selected runs.
+arg mode: `"all"` – every unordered pair of different classes in the team; `"dps"` – the same among the three DPS players only; `"tank_healer"` – the ordered pair of the tank's and the healer's class.
+value: Table with the columns `a`, `b`, `count` and `median_time`, the most frequent pair first.
+details:
+  In the modes `all` and `dps` a class counts once per run even when two members play it, each pair is counted once per run, and pairs of a class with itself do not occur. In the mode `tank_healer` every run contributes exactly one pair, which may consist of the same class twice.
+see: class_presence, build_chord_figure
+example:
+  pairs = app.class_pairs(selection, "all")
+  len(pairs)
+  pairs.head(4).round(2)
+  app.class_pairs(selection, "tank_healer").head(3).round(2)
+
+== class_presence
+title: Number of runs in which each class takes part
+desc:
+  Counts, for every class, the runs in which at least one member plays it in the roles relevant for the given mode of the chord diagram. The number is shown in the hover text of a class segment, whose size is the sum of its displayed links and not a number of runs.
+arg selection: The selected runs.
+arg mode: `"all"` – any role; `"dps"` – among the DPS players; `"tank_healer"` – as the tank or the healer.
+value: Series indexed by class name.
+see: class_pairs, build_chord_figure
+example:
+  presence = app.class_presence(selection, "all")
+  presence.sort_values(ascending=False).head(4)
+  int(presence["Mage"]), int(app.class_presence(selection, "dps")["Mage"])
+
+== Kpi
+title: One key indicator
+desc:
+  A headline number shown in the row of tiles above the charts. The values are already formatted texts; [[render_kpis]] only arranges them.
+field label: Czech caption of the tile.
+field value: The main value, formatted.
+field detail: Smaller text under the value that puts it into context.
+field hint: Explanation shown as a tooltip of the tile.
+field compact: `True` for long textual values, which are set in a smaller font.
+see: compute_kpis, render_kpis
+example:
+  kpis = app.compute_kpis(selection)
+  kpis[1]
+  [kpi.label for kpi in kpis]
+
+== compute_kpis
+title: Key indicators of a selection
+desc:
+  Computes the seven indicators of the dashboard for the selected runs: number of runs and their share of the dataset, median clear time with the mean time reserve, the fastest run, the highest key (the fastest one among keys of the same level), the mean item level of the teams, and the most played tank and healer specialisations with their shares.
+arg selection: The selected runs.
+value: Seven indicators in the order of the tiles. For an empty selection the same seven tiles are returned with placeholders, which keeps the layout stable.
+see: Kpi, render_kpis, update_filters
+example:
+  for kpi in app.compute_kpis(selection):
+      print(f"{kpi.label:19} {kpi.value:18} {kpi.detail}")
+  nobody, _ = app.build_filter(data.bounds, **{**controls, "player": "Arthas Menethil"})
+  [kpi.value for kpi in app.compute_kpis(app.select_runs(data, nobody))]
+
+== RunRow
+title: One row of the run table
+desc:
+  A run prepared for display in the run table: every value is already formatted text, and the team is listed member by member.
+field rank: Position in the requested order, starting at 1.
+field key: Key level, e.g. `+18`.
+field time: Clear time as `m:ss`.
+field remaining: Time reserve to the limit as `m:ss`.
+field ilvl: Mean item level of the team.
+field affix: First weekly modifier of the run.
+field faction: Czech label of the faction.
+field completed: Date and time of completion in the display time zone.
+field team: Five members as tuples of role, player name, specialisation label and class.
+see: top_runs, render_runs_table
+example:
+  row = app.top_runs(data.runs, limit=1)[0]
+  row.rank, row.key, row.time, row.remaining, row.ilvl
+  row.affix, row.faction, row.completed
+  row.team
+
+== top_runs
+title: The best or the worst runs of a selection
+desc:
+  Sorts the runs by a chosen key and returns the first rows prepared for the run table. Sorting and limiting happen on the server, so the browser receives only the rows it shows.
+arg runs: The runs to choose from, normally `Selection.runs`.
+arg sort: Sort key, one of the keys of `RUN_SORTS`: `"clear"`, `"key"`, `"remaining"`, `"ilvl"` or `"date"`.
+arg descending: `True` to start with the largest value.
+arg limit: Number of rows to return.
+value: At most `limit` rows. Ties are broken by the clear time and runs without a value of the sort key come last.
+see: RunRow, render_runs_table, update_runs_table
+example:
+  for row in app.top_runs(data.runs, sort="key", descending=True, limit=3):
+      print(row.rank, row.key, row.time, row.completed, "|", row.team[0][1], "+", row.team[1][1])
+  slowest = app.top_runs(data.runs, sort="clear", descending=True, limit=1)[0]
+  slowest.time, slowest.remaining

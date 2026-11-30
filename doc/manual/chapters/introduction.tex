@@ -1,0 +1,231 @@
+% Chapter 1 - written by hand. Numbers such as \ManualRuns come from build/meta.tex (generated).
+\chapter{Introduction}\label{ch:introduction}
+
+\section{Purpose of the application}
+
+\emph{Pit of Saron Dashboard} is an interactive web dashboard for the analysis of team runs of the
+dungeon \emph{Pit of Saron} in the Mythic+ mode of the game World of Warcraft. In this mode a team of
+five players -- one tank, one healer and three damage dealers (DPS) -- has to finish the dungeon within
+a time limit; the difficulty is given by the \emph{key level}. The dashboard answers the questions a
+player or an analyst typically asks about such runs:
+
+\begin{itemize}
+  \item \textbf{What is played?} Which specialisations, classes, races and whole team compositions are
+        the most frequent, and which classes tend to play together.
+  \item \textbf{What works?} Which of them finish fastest, reach the highest keys or keep the largest
+        reserve to the time limit.
+  \item \textbf{When is it played?} How the activity and the performance develop over days and weeks,
+        and on which weekdays and hours the runs are completed.
+  \item \textbf{Which runs are the best and the worst?} A table of individual runs with complete teams.
+\end{itemize}
+
+The application is written in Python with the libraries Dash (page, controls, callbacks) and Plotly
+(charts); pandas and NumPy do the data processing. It is a single module, \code{pos\_dashboard.py}, that
+is started from the command line and then used in a web browser. The whole user interface is in Czech;
+this manual therefore quotes the Czech labels of the controls where it refers to them.
+
+The main functions of the application are:
+
+\begin{itemize}
+  \item loading, validation and cleaning of the data file, with a clear report of unusable input;
+  \item \textbf{global filters} that restrict all charts, indicators and the table at once;
+  \item \textbf{seven key indicators} (KPI) summarising the selected runs;
+  \item \textbf{eight interactive charts of seven types} on six pages, each with its own controls and
+        with details shown on mouse hover;
+  \item a \textbf{table of runs} with a choice of the sort key, order and length;
+  \item \textbf{three colour schemes} switchable at any time;
+  \item consistent \textbf{handling of errors}: every invalid or unusual input is repaired where
+        possible and always explained to the user in Czech.
+\end{itemize}
+
+\section{Data}\label{sec:data}
+
+All data is stored in a single CSV file, \code{pos\_data.csv}, with one row per completed run. It was
+downloaded from the public Raider.IO API (\url{https://raider.io/api}), endpoints
+\code{mythic-plus/runs} and \code{mythic-plus/run-details}. The file supplied with the application
+contains \ManualRuns{} runs completed between \ManualDateFirst{} and \ManualDateLast{} (\ManualDays{} days)
+on key levels +\ManualKeyMin{} to +\ManualKeyMax{}, played by characters of \ManualClasses{} classes.
+\ManualTimedNote{} The columns used by the application are listed in Table~\ref{tab:columns}.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}>{\ttfamily\raggedright\arraybackslash}p{5.2cm}>{\raggedright\arraybackslash}p{9.4cm}@{}}
+\toprule
+\normalfont\bfseries Column & \bfseries Meaning\\ \midrule
+keystone\_run\_id & identifier of the run at Raider.IO; duplicated identifiers are dropped\\
+completed\_at & time of completion in UTC\\
+mythic\_level & key level\\
+keystone\_time\_ms, clear\_time\_ms & time limit and actual clear time in milliseconds\\
+faction & faction of the team: \code{mixed}, \code{alliance} or \code{horde}\\
+modifier\_1 & first weekly modifier (``affix''): Fortified or Tyrannical\\
+season & season code (optional; shown in the information box only)\\
+\textrm{\emph{slot}}\_name, \_race, \_class, \_spec, \_ilvl & name, race, class, specialisation and
+  item level of a team member; \emph{slot} is \code{tank}, \code{healer}, \code{dps\_1}, \code{dps\_2}
+  or \code{dps\_3}\\
+\bottomrule
+\end{tabular}
+\caption{Columns of the data file that the application requires or uses.}\label{tab:columns}
+\end{table}
+
+When the file is loaded, invalid and duplicated rows are left out, an item level of zero (which
+Raider.IO reports for an unknown value; \ManualMissingIlvl{} members in the supplied file) is treated as
+missing, and derived columns are added: times in minutes, the reserve to the time limit, the mean item
+level of the team, the day, week, weekday and hour in the chosen time zone, and keys of team
+compositions that do not depend on the order of the DPS players. The details are given with
+\hyperref[ent:prepare-runs]{\code{prepare\_runs}} in the reference.
+
+\section{Chart types}\label{sec:charts}
+
+The dashboard contains eight charts of seven different types. Table~\ref{tab:charts} lists what each
+chart shows and which controls of its own it has; the functions that build them are documented in
+section~\ref{sec:layer4}, each with an example and the resulting figure.
+
+\begin{table}[H]
+\centering\footnotesize
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.6cm}>{\raggedright\arraybackslash}p{2.15cm}>{\raggedright\arraybackslash}p{5.0cm}>{\raggedright\arraybackslash}p{4.6cm}@{}}
+\toprule
+\bfseries Chart (Czech title) & \bfseries Type & \bfseries What it shows & \bfseries Local controls\\ \midrule
+Timeline\newline (Vývoj v čase) & line chart & number of runs, median and best time, mean and highest
+  key level, item level per day or week & metric, split by a category, granularity, cumulative total\\
+Leaderboard\newline (Žebříček) & horizontal bar chart & the most played, fastest or most successful
+  specialisations, classes, players and races & items, role, sort metric, order, number of items
+  (slider), class colours\\
+Shares\newline (Podíl kategorií) & treemap & shares of tank and healer specialisations, DPS classes,
+  key levels, affixes, factions and races & category, tile labels, maximum number of tiles (slider),
+  class colours\\
+Heatmap\newline (Teplotní mapa) & heatmap & activity by weekday and hour, tank against healer, DPS
+  class against key level & pair of axes, value (count, share in column, median time, mean key)\\
+Distribution\newline (Rozložení časů dokončení) & box plot or violin plot & median, quartiles and
+  outliers of clear times by groups, with the time limit & grouping, plot type, points shown\\
+Scatter\newline (Item level vs. čas dokončení) & scatter plot & relation of team equipment and clear
+  time, linear trend and correlation & colour by, maximum number of points (slider), trend\\
+Compositions\newline (Nejúspěšnější složení týmů) & horizontal bar chart & the most frequent and the
+  fastest combinations of tank, healer and three DPS & level of detail, sort metric, minimum number
+  of runs, number of compositions (slider)\\
+Class links\newline (Vazby mezi třídami) & chord diagram & how often classes meet in one run: all
+  pairs, DPS pairs, or tank and healer & mode, minimum share of runs (slider), highlighted class
+  (also by a click), class colours\\
+\bottomrule
+\end{tabular}
+\caption{The charts of the dashboard.}\label{tab:charts}
+\end{table}
+
+The charts are complemented by the row of \textbf{key indicators} (number of runs, median time, fastest
+run, highest key, mean item level, most played tank and healer) and by the \textbf{table of runs}.
+
+\section{Interactive elements}\label{sec:interactive}
+
+\begin{description}[leftmargin=1.6em,style=nextline,font=\bfseries,itemsep=0.35em]
+  \item[Global filters] In the sidebar; they affect every page, chart, indicator and the table:
+        period from--to (dropdowns), range of key levels (range slider), factions (checkboxes),
+        classes that must all be in the team (multi-select), minimum mean item level of the team
+        (number input), search for a player by a part of the name (text input) and the button
+        ``Zrušit filtry'' that resets everything.
+  \item[Local controls] Dropdowns, radio buttons, checkboxes, sliders and number inputs in the card of
+        each chart; they change that chart only (Table~\ref{tab:charts}).
+  \item[Paging] Six pages, each sized to fit one screen. The pages are switched by tabs, by the
+        buttons ``Předchozí''/``Další'' or by the arrow keys; filters and chart settings are kept.
+  \item[Hover details] Every chart shows Czech details under the mouse pointer; the scatter plot
+        shows the complete team of a run, the chord diagram the number of runs behind a link.
+  \item[Click to highlight] A click on a class segment of the chord diagram highlights the links of
+        that class; a second click removes the highlight.
+  \item[Legend and tool bar] Series can be hidden or isolated by clicking the legend; charts can be
+        zoomed, panned and downloaded as PNG images.
+  \item[Colour schemes] Three schemes switchable in the top bar: ``Ledová koruna'' (dark blue, the
+        default), ``Saronit'' (dark green and violet) and ``Denní světlo'' (light, with a palette
+        suitable for colour-blind readers).
+  \item[Messages] Notes, warnings and errors next to the filters and above each chart explain
+        corrected input, ignored options and limitations of the displayed statistics.
+\end{description}
+
+Section~\ref{sec:using} shows all these elements on screenshots and explains how to use them.
+
+\section{Architecture}\label{sec:architecture}
+
+The assignment asked for an application in a single file. To keep it maintainable, the module is
+divided into seven sections that act as independent layers (Table~\ref{tab:layers}); the reference in
+chapter~\ref{ch:reference} follows the same division. The data layer uses pandas only and the figure
+builders use Plotly only, so both can be tested and reused without Dash.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}rp{6.2cm}rrr@{}}
+\toprule
+ & \bfseries Section of \code{pos\_dashboard.py} & \bfseries Lines & \bfseries Objects & \bfseries Page\\ \midrule
+\LayerRows
+\bottomrule
+\end{tabular}
+\caption{Layers of the module with the number of documented classes and functions.}\label{tab:layers}
+\end{table}
+
+Figure~\ref{fig:flow} shows how the layers cooperate while the dashboard is used. The global filters
+are validated in one place and the result is published in a store of the page; every chart listens only
+to that store, to the colour scheme and to its own controls. The dataset never leaves the server -- the
+browser holds only the small description of the filter -- and the runs selected by a filter are cached,
+because one change of a filter triggers nine callbacks that need the same selection.
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[font=\footnotesize\sffamily, >=stealth, node distance=7mm and 8mm,
+  box/.style={draw=rulegray, rounded corners=2pt, align=center, inner sep=4pt, minimum height=9mm, fill=codebg},
+  ui/.style={box, fill=white}, line/.style={->, draw=black!70, line width=0.5pt}]
+  \node[ui] (filters) {global filter\\controls};
+  \node[box, right=of filters] (update) {\texttt{update\_filters}\\\texttt{build\_filter}};
+  \node[ui, right=of update] (store) {\texttt{dcc.Store}\\validated filter};
+  \node[box, right=of store] (chart) {chart callback\\\texttt{chart()}};
+  \node[box, right=of chart] (builder) {figure builder\\\texttt{build\_*\_figure}};
+  \node[ui, below=of update] (kpi) {status line,\\key indicators};
+  \node[ui, below=of chart] (local) {local controls,\\colour scheme};
+  \node[box, above=of chart] (cache) {cached selection\\\texttt{select\_runs}};
+  \node[ui, below=of builder] (graph) {graph and\\notes};
+  \draw[line] (filters) -- (update);
+  \draw[line] (update) -- (store);
+  \draw[line] (store) -- (chart);
+  \draw[line] (chart) -- (builder);
+  \draw[line] (update) -- (kpi);
+  \draw[line] (local) -- (chart);
+  \draw[line] (cache) -- (chart);
+  \draw[line] (builder) -- (graph);
+\end{tikzpicture}
+\caption{Data flow of the dashboard. White boxes are parts of the page, grey boxes run on the server.
+The chart callback exists eight times, once per chart, and once more for the table of runs.}\label{fig:flow}
+\end{figure}
+
+\section{How to read this manual}\label{sec:conventions}
+
+Chapter~\ref{ch:technical} contains the technical information: dependencies, installation, starting the
+application and a guided tour of its user interface. Chapter~\ref{ch:reference} is the reference of the
+source code. It documents all \ManualEntityCount{} classes and functions of the module, including
+methods, internal helpers and the callbacks; an alphabetical index is at the end.
+
+Each object of the reference is described by the same parts:
+
+\begin{description}[leftmargin=2.6cm,labelwidth=2.3cm,labelsep=0.3cm,font=\bfseries,itemsep=0.1em,style=sameline]
+  \item[Description] What the object is for and how it behaves.
+  \item[Location] The file, the line numbers and the section of the module, and the kind of object.
+  \item[Usage] The signature exactly as written in the source code. For classes it lists the fields.
+  \item[Arguments] Name, data type and meaning of every parameter, with its default value. For
+        classes the part is called \emph{Fields}.
+  \item[Value] The data type and the meaning of the returned value.
+  \item[Details] Additional explanation of the behaviour, where it is needed.
+  \item[Raises] Exceptions the function raises on purpose.
+  \item[See also] Related objects, as links to their entries.
+  \item[Examples] A session of the Python interpreter that uses the object with the real data.
+\end{description}
+
+The names, line numbers, signatures, types and default values are extracted from the source code when
+the manual is built, and \textbf{all examples are executed} against the supplied \code{pos\_data.csv} at
+the same moment; the lines without the \code{>>>} prompt are their actual output. The examples share the
+following starting point, which is not repeated in them:
+
+\input{build/prelude}
+
+Three remarks on the examples:
+
+\begin{itemize}
+  \item Formatted Czech texts contain non-breaking spaces; they are printed as ordinary spaces.
+  \item Functions defined inside other functions, among them all Dash callbacks, cannot be imported
+        from the module. The examples obtain the callbacks from the running application with the
+        helper \code{callback()} defined above and call them with the values the browser would send.
+  \item Figures printed below some examples are the results of those examples.
+\end{itemize}

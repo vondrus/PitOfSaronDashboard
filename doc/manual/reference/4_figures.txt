@@ -1,0 +1,391 @@
+Every figure builder is a pure function `build_*_figure(selection, scheme, **options)` that returns a [[ChartResult]]: a Plotly figure and notes for the user. A builder does its own aggregation with pandas and never touches Dash, so it can be called from a script, a notebook or a test exactly as in the examples below. This is the separation of chart construction (Plotly) from page composition (Dash) on which the application is built.
+
+Conventions shared by all builders:
+
+- Hover texts are Czech. The values are formatted in Python, attached to the trace as `customdata` and referenced from the `hovertemplate`.
+- Text that originates in the data, such as player names, is HTML-escaped ([[escape]]), because Plotly interprets a subset of HTML in labels and hover texts.
+- An empty selection never produces empty axes; [[message_figure]] says what happened instead.
+- Option values are expected to be valid. The callbacks whitelist them with [[choice]] and [[coerce_int]] before calling a builder.
+
+The figures printed with the examples are the actual results of the example calls, rendered by Plotly.js with the light colour scheme.
+
+== ChartResult
+title: A figure together with notes for the user
+desc:
+  The return value of every figure builder. Notes explain what the chart shows or why an option was ignored (hidden small groups, a sampled scatter plot, an ignored cumulative switch); the callback displays them above the chart.
+field figure: The Plotly figure.
+field notes: Messages to show next to the figure; empty when there is nothing to explain.
+see: Alert, render_alerts
+example:
+  result = app.build_scatter_figure(selection, scheme, max_points=500)
+  type(result.figure).__name__, len(result.figure.data)
+  for note in result.notes:
+      print(f"{note.level}: {note.message}")
+
+== base_figure
+title: Empty figure with the shared layout
+desc:
+  Creates the figure every builder starts from. It applies the template of the colour scheme, the Czech number separators (decimal comma, non-breaking space between thousands), compact margins, a horizontal legend above the plot and hover labels that never truncate series names. Keyword arguments override these defaults for a particular chart.
+arg scheme: Colour scheme whose template is applied.
+arg layout [Any]: Additional Plotly layout properties, e.g. `showlegend=False` or `hovermode="x unified"`.
+value: A figure without traces.
+see: ColorScheme.template, message_figure
+example:
+  figure = app.base_figure(scheme, showlegend=False, bargap=0.25)
+  figure.layout.separators, figure.layout.showlegend, figure.layout.bargap
+  figure.layout.template.layout.paper_bgcolor == scheme.surface
+
+== message_figure
+title: Placeholder figure that only shows a message
+desc:
+  A figure with hidden axes and a centred text. Builders return it when there is nothing to draw: no run matches the filters, no item reaches a threshold, or the selected runs lack the data a chart needs. The callbacks also use it when a chart fails unexpectedly.
+arg scheme: Colour scheme of the figure.
+arg message: Czech text to display.
+value: A figure without traces and with one annotation.
+see: base_figure, Selection.empty
+example:
+  result = app.message_figure(scheme, app.NO_DATA)
+  len(result.data), result.layout.annotations[0].text
+
+== apply_duration_axis
+title: Label a minute axis with m:ss ticks
+desc:
+  Gives a numeric axis whose values are minutes readable tick labels such as `27:30`. The ticks are computed by [[duration_ticks]] from the range of the supplied values. Nothing happens when there is no finite value.
+arg figure: Figure to modify in place.
+arg axis: `"x"` or `"y"`.
+arg values: Values shown on the axis; only their minimum and maximum matter.
+value: `None`; the figure is modified in place.
+see: duration_ticks, apply_value_axis
+example:
+  import plotly.graph_objects as go
+  clear = selection.runs["clear_min"]
+  figure = go.Figure(go.Box(y=clear))
+  app.apply_duration_axis(figure, "y", clear)
+  list(figure.layout.yaxis.ticktext)
+
+== apply_value_axis
+title: Configure the value axis of a bar chart
+desc:
+  Sets the title, the range and the tick labels of the value axis of a horizontal bar chart according to the metric shown.
+
+  For counts and shares the axis starts at zero with some headroom for the value labels; counts get whole-number ticks and shares a percent sign with automatic decimals, because the shares of single players are far below one per cent. For durations, key levels and item levels, which differ only slightly between items, the axis is zoomed to the data range and its title states that it does not start at zero; durations additionally get `m:ss` ticks.
+arg figure: Figure to modify in place.
+arg values: The values of the bars.
+arg metric: The metric shown by the bars.
+arg axis: Axis that carries the values, `"x"` or `"y"`.
+value: `None`; the figure is modified in place.
+see: Metric.zero_based, apply_duration_axis, build_leaderboard_figure
+example:
+  import pandas as pd
+  import plotly.graph_objects as go
+  figure = go.Figure()
+  app.apply_value_axis(figure, pd.Series([0.11, 0.16]), app.METRICS["share"])
+  axis = figure.layout.xaxis
+  axis.title.text, axis.range[0], axis.ticksuffix
+  figure = go.Figure()
+  app.apply_value_axis(figure, pd.Series([26.4, 27.1, 28.0]), app.METRICS["median_time"])
+  figure.layout.xaxis.title.text
+  list(figure.layout.xaxis.ticktext)
+
+== escape
+title: HTML-escape texts for hover labels
+desc:
+  Converts the values of a series to strings and escapes the characters that have a meaning in HTML. Names of players and specialisations come from an external API and Plotly renders a subset of HTML in labels, so such texts are never inserted into a figure unescaped.
+arg series: Values to escape.
+value: Series of escaped strings with the same index.
+see: run_hover_text
+example:
+  import pandas as pd
+  app.escape(pd.Series(["Kombat", "<b>Bold</b>", "Tom & Jerry"])).tolist()
+
+== run_hover_text
+title: Detailed hover text of each run
+desc:
+  Builds the text that the scatter plot shows when the mouse is over a run: key level, clear time and reserve, mean item level, completion time, affix, faction and all five team members with their specialisations. The complete text is prepared in Python because a hover template can neither format durations as `m:ss` nor list the team.
+arg runs: Rows of the runs table.
+value: Series with one HTML string per run and the index of `runs`.
+see: build_scatter_figure, escape
+example:
+  text = app.run_hover_text(selection.runs.head(1)).iloc[0]
+  print(text.replace("<br>", "\n"))
+
+== run_hover_text.member
+title: Name and specialisation of one team slot
+desc:
+  Returns, for every run, the escaped name of the member in a slot followed by the member's specialisation and class.
+arg slot: Team slot: `tank`, `healer`, `dps_1`, `dps_2` or `dps_3`.
+value: Series of strings such as `Kombat · Brewmaster Monk`.
+see: run_hover_text
+example:
+  # member() is local to run_hover_text(); the team lines of the hover text are its results
+  text = app.run_hover_text(selection.runs.head(1)).iloc[0]
+  [line for line in text.split("<br>") if line.startswith(("Tank", "Healer", "DPS"))]
+
+== build_timeline_figure
+title: Line chart of a metric over days or weeks
+desc:
+  Shows how a metric develops in time. The metric is aggregated per day or per week (weeks start on Monday) and drawn as one line, or as one line per category when a split is chosen. A line chart is used because the horizontal axis is continuous time and the development matters more than single values.
+arg selection: The selected runs.
+arg scheme: Colour scheme of the figure.
+arg metric: Key of `TIMELINE_METRICS`: `count`, `median_time`, `best_time`, `mean_key`, `max_key` or `mean_ilvl`.
+arg granularity: `"day"` or `"week"`.
+arg split: `"none"` or a categorical column listed in `TIMELINE_SPLITS` (`key_label`, `affix`, `faction_label`, `tank_label`).
+arg cumulative: Show the running total. It is meaningful for the number of runs only; for other metrics the switch is ignored and a note explains why.
+value: The figure and notes. Notes are added when the cumulative switch was ignored and when the first or the last week of a weekly chart is incomplete.
+details:
+  The periods form a continuous range, so days or weeks without runs appear on the axis: the number of runs is zero there, while other metrics are missing and interrupt the line instead of being interpolated. The hover box lists all series of the hovered period together (`hovermode="x unified"`) with the number of runs behind each value.
+see: aggregate_runs, category_order, update_timeline
+example:
+  result = app.build_timeline_figure(
+      selection, scheme, metric="count", granularity="week", split="key_label"
+  )
+  [trace.name for trace in result.figure.data]
+  [note.message for note in result.notes]
+  # a running total of medians is meaningless: the switch is ignored and explained
+  ignored = app.build_timeline_figure(selection, scheme, metric="median_time", cumulative=True)
+  ignored.notes[0].message
+figure result: Result of the example: weekly number of runs split by key level.
+
+== build_leaderboard_figure
+title: Ranking of specialisations, classes, players or races
+desc:
+  A horizontal bar chart that ranks items by a metric: the most played, the fastest or the most successful ones. Bars are horizontal because the labels are long and a ranking reads naturally from top to bottom. The hover text of a bar lists all metrics of the item, whichever of them is used for sorting.
+arg selection: The selected runs.
+arg scheme: Colour scheme of the figure.
+arg dimension: What is ranked, a key of `LEADER_DIMENSIONS`: `spec`, `class`, `player` or `race`.
+arg role: `"all"` or one of `tank`, `healer`, `dps` to rank only members with that role.
+arg metric: Key of `LEADER_METRICS` by which the items are sorted.
+arg top_n: Number of bars.
+arg descending: `True` to start with the largest value.
+arg class_colors: Colour the bars with the in-game class colours (not applicable to races, which use the accent colour).
+value: The figure and notes. A note tells how many items were hidden because of a small sample.
+details:
+  An item counts once per run even when two members of the team share it. For metrics that are medians or means, items with fewer than `MIN_GROUP_RUNS` runs are hidden, because a statistic of a few runs is noise; counts and shares are exact for any number of runs and are always shown. Ties are broken by the number of runs.
+see: aggregate_runs, apply_value_axis, update_leaders
+example:
+  result = app.build_leaderboard_figure(
+      selection, scheme, dimension="class", role="dps", metric="median_time",
+      top_n=8, descending=False,
+  )
+  bars = result.figure.data[0]
+  [(str(name), text) for name, text in zip(bars.y, bars.text)][:4]
+  result.figure.layout.xaxis.title.text
+figure result: Result of the example: DPS classes ordered by the median clear time, fastest first.
+
+== _share_source
+title: Source table of the share chart
+desc:
+  Selects what the treemap counts for a given category. Categories of a run (tank or healer specialisation, key level, affix, faction) are counted per run; categories of a member (DPS classes, races) are counted per player, which is why the counted unit differs.
+arg selection: The selected runs.
+arg dimension: Key of `SHARE_DIMENSIONS`.
+value: Four items: the table to count in, the name of the category column, the name of the column with the class used for colouring (or `None`) and the Czech name of the counted unit.
+see: build_share_figure
+example:
+  frame, column, class_column, unit = app._share_source(selection, "dps_class")
+  len(frame), column, class_column, unit
+  frame, column, class_column, unit = app._share_source(selection, "key")
+  len(frame), column, class_column, unit
+
+== build_share_figure
+title: Treemap of the composition of the selection
+desc:
+  Shows the shares of the categories of one dimension as tiles whose areas are proportional to the counts. A treemap is used instead of a pie chart: the areas of many categories are easier to compare than angles, and the labels fit inside the tiles.
+arg selection: The selected runs.
+arg scheme: Colour scheme of the figure.
+arg dimension: Key of `SHARE_DIMENSIONS`: `tank`, `healer`, `dps_class`, `key`, `affix`, `faction` or `race`.
+arg max_slices: Largest number of tiles. When there are more categories, the last ones are merged into one tile "Ostatní (n)".
+arg labels: Text inside the tiles: `"none"`, `"percent"` or `"label"` (name and percentage).
+arg class_colors: Use the in-game class colours where a category belongs to a class.
+value: The figure and notes. A note says when players rather than runs are counted.
+details:
+  Key levels keep their natural order and get colours of increasing intensity; other categories are ordered from the most frequent one. The median clear time of the merged tile is recomputed from the underlying rows, since a median of medians would be wrong. The total above the treemap gives the percentages an absolute meaning.
+see: _share_source, update_share
+example:
+  result = app.build_share_figure(selection, scheme, dimension="dps_class", max_slices=8)
+  tiles = result.figure.data[0]
+  [(str(name), int(count)) for name, count in zip(tiles.labels, tiles.values)]
+  [note.message for note in result.notes]
+figure result: Result of the example: shares of DPS classes; the smallest classes are merged into one tile.
+
+== build_heatmap_figure
+title: Heatmap of a metric across two categories
+desc:
+  Shows a metric for every combination of two categorical dimensions. Three views share one implementation: activity by weekday and hour, tank specialisation against healer specialisation, and DPS class against key level. A heatmap suits them because both dimensions are categorical and the interesting thing is the pattern across all combinations.
+arg selection: The selected runs.
+arg scheme: Colour scheme of the figure.
+arg mode: Key of `HEATMAP_MODES`: `weekday_hour`, `tank_healer` or `dps_key`.
+arg metric: Key of `HEATMAP_METRICS`: `count`, `column_share` (share within each column), `median_time` or `mean_key`.
+value: The figure and notes.
+details:
+  The grid is complete: combinations without runs are shown as zero. For medians and means, cells based on fewer than `MIN_CELL_RUNS` runs are blanked and a note says so, because a statistic of one or two runs would stand out as an extreme colour. The mean key level is meaningless when the key level is on an axis; in that case the number of runs is shown and a note explains the substitution. Values are written into the cells only for small grids.
+see: update_heatmap
+example:
+  result = app.build_heatmap_figure(selection, scheme, mode="tank_healer", metric="median_time")
+  cells = result.figure.data[0]
+  len(cells.y), len(cells.x)
+  [note.message for note in result.notes]
+  swapped = app.build_heatmap_figure(selection, scheme, mode="dps_key", metric="mean_key")
+  swapped.notes[0].message
+figure result: Result of the example: median clear time for each pair of tank and healer specialisation.
+
+== build_distribution_figure
+title: Box or violin plots of clear times
+desc:
+  Compares the distributions of clear times between groups. A box plot summarises each group by its median, quartiles and outliers; a violin plot additionally shows the shape of the distribution. A dashed line marks the time limit of the key, so the reserve of each group is visible.
+arg selection: The selected runs.
+arg scheme: Colour scheme of the figure.
+arg group: Grouping column, a key of `DISTRIBUTION_GROUPS`: `key_label`, `affix`, `faction_label`, `tank_label` or `healer_label`.
+arg kind: `"box"` or `"violin"`.
+arg points: Individual runs drawn as points: `"none"`, `"outliers"` or `"all"`.
+value: The figure and notes. A warning is returned when all points were requested for more than `MAX_POINTS_ALL` runs; outliers are drawn instead.
+details:
+  The raw clear times are passed to Plotly, which computes the quartiles and densities. Its built-in hover would print them as decimal minutes, so it is switched off and an invisible marker at the median of each group carries a formatted Czech summary: number of runs, median, mean, quartiles, fastest and slowest run. The number of runs is also printed under each label, as a reminder not to over-interpret a small group. Key levels keep their natural order; other groups are ordered by their median.
+see: update_distribution, apply_duration_axis
+example:
+  result = app.build_distribution_figure(
+      selection, scheme, group="tank_label", kind="violin", points="none"
+  )
+  sorted({trace.type for trace in result.figure.data})
+  # hover summary of the first group: runs, minimum, Q1, median, Q3, maximum, mean, name
+  list(result.figure.data[-1].customdata[0])
+figure result: Result of the example: violin plots of clear times by tank specialisation, with the time limit.
+
+== build_scatter_figure
+title: Scatter plot of item level against clear time
+desc:
+  Every point is one run: the mean item level of its team on the horizontal axis and its clear time on the vertical axis. The hover text of a point describes the run and its complete team, so this chart exposes the individual records. An optional least-squares line shows the overall trend.
+arg selection: The selected runs.
+arg scheme: Colour scheme of the figure.
+arg color_by: Column that colours the points, a key of `SCATTER_COLORS`: `key_label`, `affix`, `faction_label` or `tank_label`.
+arg max_points: Largest number of points drawn. A larger selection is sampled at random with a fixed seed.
+arg trend: Draw the linear trend and report its slope and the correlation.
+value: The figure and notes: about sampling, about runs outside the default view, about the trend and about its bias.
+details:
+  Runs without a known item level are left out. The sample uses the fixed seed `SCATTER_SEED`, so the same runs are drawn after every redraw; the trend is always computed from all runs, not from the sample. The default view starts at the 0.5th percentile of the item level, because a few badly equipped teams would otherwise squeeze all other points to one side; they remain in the figure and a note mentions them.
+
+  When the selection mixes several key levels, a note warns that the key level biases the trend: higher keys are played by better equipped teams but take longer.
+see: run_hover_text, update_scatter
+example:
+  result = app.build_scatter_figure(selection, scheme, color_by="faction_label", max_points=2000)
+  [(trace.name, len(trace.x)) for trace in result.figure.data]
+  for note in result.notes:
+      print(note.message)
+figure result: Result of the example: a sample of 2,000 runs coloured by faction, with the linear trend.
+
+== build_compositions_figure
+title: Ranking of team compositions
+desc:
+  Ranks complete teams: the tank, the healer and the trio of DPS players, whose order does not matter. It answers which compositions are played most often and which of them are the fastest.
+arg selection: The selected runs.
+arg scheme: Colour scheme of the figure.
+arg level: `"spec"` to distinguish specialisations or `"class"` to distinguish classes only.
+arg metric: Key of `COMPOSITION_METRICS` by which the compositions are sorted.
+arg min_runs: Smallest number of runs a composition must have to be ranked.
+arg top_n: Number of bars.
+value: The figure and notes. When no composition reaches `min_runs`, a message figure and a warning asking to lower the threshold are returned.
+details:
+  Rare compositions are removed first; otherwise a single lucky run would lead the rankings by time. The best composition comes first: the shortest time for duration metrics, the largest value otherwise. A note tells how many compositions are shown, how many reach the threshold and how many exist in the selection.
+see: _sorted_join, aggregate_runs, update_compositions
+example:
+  result = app.build_compositions_figure(
+      selection, scheme, level="class", metric="median_time", min_runs=50, top_n=6
+  )
+  bars = result.figure.data[0]
+  [tuple(str(value) for value in row[[0, 1, 2, 4]]) for row in bars.customdata[:2]]
+  result.notes[0].message
+figure result: Result of the example: the six fastest class compositions with at least 50 runs.
+
+== class_color
+title: Colour of a class
+desc:
+  Returns the colour that represents a class in the chord diagram: the official in-game colour, or a colour of the scheme palette when in-game colours are switched off. In the latter case the position of the class in the alphabetical list of classes selects the palette colour, so a class keeps its colour whichever classes are currently displayed.
+arg scheme: Colour scheme supplying the palette and the fallback colour.
+arg class_name: Name of the class.
+arg class_colors: Use the in-game colours.
+value: Colour as a hexadecimal string; the muted colour of the scheme for an unknown class.
+see: ColorScheme.color, build_chord_figure
+example:
+  app.class_color(scheme, "Mage", True), app.class_color(scheme, "Mage", False)
+  app.class_color(scheme, "Unknown class", True) == scheme.muted
+
+== _polar
+title: Polar to Cartesian coordinates of the chord diagram
+desc:
+  Converts angles to points on a circle. Angles are in radians and are measured clockwise from 12 o'clock, which is the natural reading direction of a circular diagram.
+arg angles: Angles in radians.
+arg radius: Radius of the circle.
+value: Two arrays: the x and the y coordinates.
+see: _arc, _to_centre, build_chord_figure
+example:
+  import numpy as np
+  x, y = app._polar(np.array([0, np.pi / 2, np.pi]), 1.0)
+  x.round(3).tolist(), y.round(3).tolist()
+
+== _arc
+title: Points of a circular arc
+desc:
+  Returns points along an arc between two angles. The number of points grows with the length of the arc, so long arcs remain smooth while short ones stay cheap.
+arg start: Start angle in radians.
+arg end: End angle in radians; it may be smaller than `start` to run the arc backwards.
+arg radius: Radius of the circle.
+value: Two arrays with the x and y coordinates of at least four points.
+see: _polar, build_chord_figure
+example:
+  x, y = app._arc(0.0, 1.5, 1.0)
+  len(x), round(float(x[-1]), 3), round(float(y[-1]), 3)
+  len(app._arc(0.0, 0.05, 1.0)[0])
+
+== _to_centre
+title: Curve between two points of the circle through its centre
+desc:
+  Returns a quadratic Bézier curve that connects two points on the circle and is pulled towards the centre. Two such curves and two arcs form the outline of a ribbon of the chord diagram.
+arg start: Angle of the first point in radians.
+arg end: Angle of the second point in radians.
+arg radius: Radius of the circle.
+value: Two arrays with the x and y coordinates of 24 points.
+details:
+  A quadratic Bézier curve is B(t) = (1−t)²·P0 + 2(1−t)t·C + t²·P1. With the control point C in the origin the middle term vanishes, which leaves the two end-point terms computed by the function.
+see: _polar, _arc
+example:
+  import numpy as np
+  x, y = app._to_centre(0.0, np.pi, 1.0)
+  len(x)
+  # start on the circle, pass near the centre, end on the opposite side
+  [(round(float(x[i]), 2), round(float(y[i]), 2)) for i in (0, 12, 23)]
+
+== _chord_label_positions
+title: Positions of class labels that do not overlap
+desc:
+  Places the label of each class segment on a circle outside the ring. Labels of neighbouring short segments would overlap, so on each side of the diagram the labels are processed from the top: a label that would be closer than `CHORD_LABEL_SPACING` to the previous one is pushed down and put back on the label circle at its new height.
+arg middles: Angles of the middles of the segments in radians.
+value: One `(x, y)` pair per segment, in the order of `middles`.
+see: build_chord_figure
+example:
+  # three short segments next to each other on the right side of the diagram
+  positions = app._chord_label_positions([1.50, 1.52, 1.54])
+  [(round(x, 3), round(y, 3)) for x, y in positions]
+  [round(upper[1] - lower[1], 3) for upper, lower in zip(positions, positions[1:])]
+
+== build_chord_figure
+title: Chord diagram of classes that play together
+desc:
+  Shows how often classes meet in the same run. Every class is a segment of a ring and every pair of classes is a ribbon whose width corresponds to the number of runs with both classes. A chord diagram shows the "who plays with whom" relation among about a dozen classes in one picture; the same numbers in a matrix would be much harder to read.
+
+  Plotly has no chord trace. The diagram is therefore drawn by hand from ordinary `Scatter` traces in a plane with hidden, equally scaled axes: filled polygons for the ring segments and for the ribbons, invisible markers along each segment that carry its hover text and the class name for the click-to-highlight callback, and annotations for the labels.
+arg selection: The selected runs.
+arg scheme: Colour scheme of the figure.
+arg mode: Key of `CHORD_MODES`: `"all"` (all pairs of classes in the team), `"dps"` (pairs among the DPS players) or `"tank_healer"` (tank and healer).
+arg min_share: Threshold in per cent of the selected runs; weaker links are hidden.
+arg highlight: Name of a class whose links are emphasised, or `"none"`.
+arg class_colors: Use the in-game class colours.
+value: The figure and notes: how to read the diagram, how many links were hidden and the five most frequent links. When no link reaches the threshold, a message figure asking to lower it is returned.
+details:
+  The size of a segment is the sum of its displayed links, not a number of runs; the hover text of a segment shows both. Ribbons are drawn from the thinnest to the widest, so the strongest links stay on top. With a highlighted class its ribbons become more opaque and all others fade; a class that has no link above the threshold cannot be highlighted and a note says so. Labels that had to be moved get a thin leader line to their segment.
+see: class_pairs, class_presence, _chord_label_positions, update_chord, highlight_clicked_class
+example:
+  import textwrap
+  result = app.build_chord_figure(selection, scheme, mode="dps", min_share=5, highlight="Mage")
+  len(result.figure.data), len(result.figure.layout.annotations)
+  for note in result.notes:
+      print(textwrap.shorten(note.message, 95, placeholder=" ..."))
+figure result: Result of the example: pairs of DPS classes present in at least 5 % of runs, with the links of the Mage highlighted.

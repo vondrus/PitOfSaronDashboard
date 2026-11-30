@@ -1,0 +1,82 @@
+Everything that may differ between installations is a command-line argument with a default value: the data file, the address and port of the server, the colour scheme selected at start and the time zone. The functions `port_number` and `timezone_name` are `argparse` type converters, so wrong values are rejected with a Czech explanation before anything is loaded. Chapter 2 describes the arguments from the user's point of view.
+
+== port_number
+title: Check a TCP port given on the command line
+desc:
+  Type converter of the `--port` argument. It accepts a whole number between 1 and 65535.
+arg value: Text given on the command line.
+value: The port number.
+raises: `argparse.ArgumentTypeError` with a Czech message when the text is not a whole number or the number is out of range; `argparse` prints it and exits with code 2.
+see: parse_args, check_port
+example:
+  import argparse
+  app.port_number("8050")
+  for wrong in ("http", "70000"):
+      try:
+          app.port_number(wrong)
+      except argparse.ArgumentTypeError as error:
+          print(error)
+
+== timezone_name
+title: Check a time zone given on the command line
+desc:
+  Type converter of the `--timezone` argument. It accepts a name known to the IANA time zone database, which it checks with `zoneinfo` from the standard library.
+arg value: Text given on the command line, e.g. `Europe/Prague` or `UTC`.
+value: The same text when it names a known time zone.
+raises: `argparse.ArgumentTypeError` with a Czech message for an unknown time zone.
+see: parse_args, load_run_data
+example:
+  import argparse
+  app.timezone_name("Europe/Prague"), app.timezone_name("UTC")
+  try:
+      app.timezone_name("Mars/Olympus")
+  except argparse.ArgumentTypeError as error:
+      print(error)
+
+== check_port
+title: Find out whether the server can listen on an address
+desc:
+  Tries to bind a throw-away socket to the address and port before the web server starts. A busy port or a wrong address is thus reported as one clear sentence instead of a traceback from the server.
+arg host: Host name or IP address.
+arg port: TCP port.
+value: `None` when the server can listen there, otherwise a Czech description of the problem.
+see: main, port_number
+example:
+  import socket
+  # port 0 lets the system pick any free port, so binding succeeds
+  app.check_port("127.0.0.1", 0) is None
+  with socket.socket() as occupied:
+      occupied.bind(("127.0.0.1", 0))
+      occupied.listen()
+      port = occupied.getsockname()[1]
+      message = app.check_port("127.0.0.1", port)
+  message.replace(str(port), "<port>")
+
+== parse_args
+title: Parse the command-line arguments
+desc:
+  Defines and parses the arguments of the application: `--data`, `--host`, `--port`, `--scheme`, `--timezone`, `--debug`, `--version` and `--help`. All of them are optional and all help texts are Czech.
+arg argv: Arguments to parse; `None` means the arguments of the current process.
+value: Namespace with the attributes `data` (a path), `host`, `port`, `scheme`, `timezone` and `debug`.
+details:
+  Invalid arguments make `argparse` print a message and exit with code 2; `--help` and `--version` print their text and exit with code 0.
+see: main, port_number, timezone_name
+example:
+  args = app.parse_args([])
+  args.data.name, args.host, args.port, args.scheme, args.timezone, args.debug
+  args = app.parse_args(["--data", "runs.csv", "-p", "8080", "--scheme", "light", "-t", "UTC"])
+  str(args.data), args.port, args.scheme, args.timezone
+
+== main
+title: Entry point of the application
+desc:
+  Parses the arguments, loads the data, checks that the server can listen on the requested address, creates the application and runs the web server until it is interrupted. The data is loaded and the port checked before the server starts, so every start-up problem is reported as a short Czech message on the standard error output, never as a traceback.
+arg argv: Command-line arguments; `None` means the arguments of the current process.
+value: Exit code of the process: 0 after a normal shutdown, 1 when the data cannot be used and 2 when the server cannot be started.
+details:
+  In the development mode (`--debug`) the reloader starts the program a second time; the port check is skipped in that child process, because it inherits the socket already bound by its parent.
+see: parse_args, load_run_data, check_port, create_app
+example:
+  # the server itself would block the example; a wrong data file ends before it starts
+  code = app.main(["--data", "no_such_file.csv"])
+  code

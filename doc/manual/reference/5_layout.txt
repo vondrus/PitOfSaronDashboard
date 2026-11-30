@@ -1,0 +1,335 @@
+The layout functions only arrange Dash components; they do no data processing. Identifiers of the components follow a convention on which the callbacks rely: `f-*` are the global filters, `<chart>-graph` and `<chart>-notes` hold the figure and the messages of a chart, and `<chart>-<option>` are its local controls.
+
+The dashboard is divided into six pages defined by the constant `PAGES`. All pages are present in the document all the time and only the active one is visible, so every graph and control keeps its state when the user switches pages, and every callback always finds its inputs and outputs.
+
+The stylesheet (`BASE_CSS`) is embedded in the module to keep the application in a single file. All its colours are CSS variables, so switching the colour scheme only changes one class of the root element.
+
+== step_page
+title: Number of the page reached by a step
+desc:
+  Computes the page that is reached from the current page by moving a given number of pages, without leaving the range of existing pages. The current page comes from the browser, so it is validated first; an unusable value counts as page 1. With a step of zero the function simply validates a page number.
+arg current: Current page number as received from the browser.
+arg step: Number of pages to move: -1 for the previous page, 1 for the next one, 0 to stay.
+arg count: Number of pages.
+value: Page number between 1 and `count`.
+see: page_class, turn_page, show_page, coerce_int
+example:
+  app.step_page(1, 1), app.step_page(6, 1), app.step_page(1, -1)
+  # an unusable value means page 1
+  app.step_page("abc", 0), app.step_page(None, 1)
+
+== page_class
+title: CSS classes of a page section
+desc:
+  Returns the classes of the section that holds one page of the dashboard: `page`, the layout class `double` (two cards side by side) or `single`, and `hidden` for every page except the active one. Hiding a page with CSS instead of removing it keeps its graphs and controls in the document.
+arg number: Number of the page, starting at 1.
+arg active: Number of the page that is currently shown.
+value: Space-separated class names.
+see: step_page, show_page, _pages
+example:
+  [app.page_class(number, 2) for number in range(1, len(app.PAGES) + 1)]
+
+== build_stylesheet
+title: Complete stylesheet of the page
+desc:
+  Joins the base stylesheet with one rule per colour scheme. The rule `.scheme-<key>` defines the CSS variables of that scheme and tells the browser whether native widgets (scrollbars, number spinners) should be drawn dark or light. All three schemes are shipped at once, so switching between them needs no reload.
+value: CSS text that [[create_app]] puts into the HTML page.
+see: ColorScheme.css_variables, create_app, switch_scheme
+example:
+  css = app.build_stylesheet()
+  len(css)
+  schemes = (".scheme-frost", ".scheme-saronite", ".scheme-light")
+  rules = [line for line in css.splitlines() if line.startswith(schemes)]
+  [rule[:58] for rule in rules]
+
+== options
+title: Options of a Dash control
+desc:
+  Converts a `{value: label}` dictionary into the list of options expected by Dash dropdowns, radio buttons and checklists.
+arg mapping: Option values and their Czech labels.
+value: One `{"label": ..., "value": ...}` dictionary per option, in the order of `mapping`.
+see: dropdown, radio, metric_options
+example:
+  app.options(app.SORT_ORDER)
+
+== control
+title: A labelled control
+desc:
+  Wraps a component into a block with a caption above it. All controls of the page are created through this function, which keeps their appearance uniform.
+arg label: Czech caption of the control.
+arg component: The Dash component to wrap.
+arg html_for: Identifier of the input the caption belongs to; clicking the caption then focuses the input.
+arg class_name: Additional CSS class of the block, e.g. `"slider"` for wider controls.
+value: A `Div` with the class `control` that contains the label and the component.
+see: dropdown, radio, toggle, slider
+example:
+  from dash import dcc
+  block = app.control("Hráč (část jména)", dcc.Input(id="f-player"), html_for="f-player")
+  block.className, [type(child).__name__ for child in block.children]
+  block.children[0].children, block.children[0].htmlFor
+
+== dropdown
+title: Single-choice dropdown of a chart option
+desc:
+  Creates a dropdown whose options come from an option dictionary. It cannot be cleared, because a chart option must always have a value, and it has no search box, because the lists are short. Its built-in texts are Czech.
+arg component_id: Identifier of the component.
+arg mapping: Option values and their Czech labels.
+arg value: Initially selected value.
+value: The dropdown.
+see: options, control, choice
+example:
+  component = app.dropdown("timeline-metric", app.TIMELINE_METRICS, "count")
+  component.id, component.value, component.clearable, component.searchable
+  component.options[:2]
+
+== radio
+title: Inline radio buttons
+desc:
+  Creates a row of radio buttons for an option with few values, such as the granularity of the timeline or the order of a ranking.
+arg component_id: Identifier of the component.
+arg mapping: Option values and their Czech labels.
+arg value: Initially selected value.
+value: The radio buttons.
+see: options, control
+example:
+  component = app.radio("dist-kind", app.DISTRIBUTION_KINDS, "box")
+  type(component).__name__, component.id, component.value
+  component.options
+
+== toggle
+title: A single checkbox
+desc:
+  Creates an on/off switch as a checklist with one item. Its value is the list `["on"]` when checked and an empty list otherwise; the callbacks convert it with `bool()`.
+arg component_id: Identifier of the component.
+arg label: Czech text next to the checkbox.
+arg enabled: Whether the checkbox is initially checked.
+value: The checklist.
+see: control
+example:
+  component = app.toggle("scatter-trend", "Lineární trend", True)
+  component.options, component.value
+  bool(component.value), bool(app.toggle("timeline-cumulative", "Kumulativně", False).value)
+
+== slider
+title: Slider for a whole number
+desc:
+  Creates a slider with marks formatted the Czech way. The numeric input box that Dash 4 adds next to a slider is hidden; the current value is shown in a tooltip while dragging.
+arg component_id: Identifier of the component.
+arg minimum: Smallest value.
+arg maximum: Largest value.
+arg value: Initial value.
+arg step: Distance between two selectable values.
+arg marks: Values that get a labelled mark.
+arg suffix: Text appended to every mark label, e.g. a percent sign.
+value: The slider.
+see: control, coerce_int
+example:
+  component = app.slider(
+      "chord-min", 0, app.CHORD_MAX_SHARE, 5, 1, (0, 10, 20, 30), suffix=f"{app.NBSP}%"
+  )
+  component.min, component.max, component.step, component.value
+  component.marks
+
+== chart_card
+title: Card with a chart and its controls
+desc:
+  Builds the card in which every chart lives: a title with a subtitle, the local controls of the chart, an area for its notes and the graph, which fills the remaining height of the card. The identifiers of the parts are derived from the identifier of the chart, and the chart callback writes to them.
+arg chart_id: Prefix of the identifiers: the card is `<chart_id>-card`, the notes `<chart_id>-notes` and the graph `<chart_id>-graph`.
+arg title: Czech title of the card.
+arg subtitle: One sentence that says what the chart is for.
+arg controls: The local controls, normally created with [[control]].
+value: The card as a `Section`.
+details:
+  The graph is wrapped in a loading indicator that appears only when an update takes longer than 300 ms, so quick updates do not flicker. The notes area is an ARIA live region, which lets screen readers announce a changed message.
+see: _cards, control, register_callbacks
+example:
+  metric = app.control("Metrika", app.dropdown("timeline-metric", app.TIMELINE_METRICS, "count"))
+  card = app.chart_card(
+      "timeline", "Vývoj v čase", "Aktivita týmů po dnech nebo týdnech.", [metric]
+  )
+  card.id, card.className
+  [child.className for child in card.children]
+  card.children[2].id, card.children[3].children.children.id
+
+== render_alerts
+title: Render alerts as coloured boxes
+desc:
+  Turns alerts into the boxes shown under the filters and above the charts. The messages are grouped by severity into at most three boxes in a fixed order: errors, warnings, information; `None` items, which stand for "no problem found", are skipped.
+
+  Informational notes are collapsed to a single line with the first message as a preview and can be unfolded, so explanatory notes do not take height away from the chart.
+arg alerts: Alerts to show; `None` items are ignored.
+value: A list of boxes, empty when there is nothing to show.
+see: Alert, render_status, register_callbacks
+example:
+  boxes = app.render_alerts([
+      app.Alert("info", "Zobrazen náhodný vzorek."), None,
+      app.Alert("error", "Není vybrána žádná frakce."), app.Alert("info", "Druhá poznámka."),
+  ])
+  [(type(box).__name__, box.className) for box in boxes]
+  boxes[0].children[0].children, boxes[0].children[1]
+  [item.children for item in boxes[1].children[1].children]
+
+== render_status
+title: Status line of the filters
+desc:
+  Builds the content shown under the heading of the filter panel: a sentence telling how many runs match the filters, followed by the validation messages.
+arg selection: The selected runs.
+arg alerts: Messages produced by [[build_filter]] and [[describe_selection]].
+value: A paragraph followed by the alert boxes.
+see: render_alerts, update_filters
+example:
+  status = app.render_status(selection, [])
+  "".join(part if isinstance(part, str) else part.children for part in status[0].children)
+  no_faction, alerts = app.build_filter(data.bounds, **{**controls, "factions": []})
+  [type(item).__name__ for item in app.render_status(app.select_runs(data, no_faction), alerts)]
+
+== render_kpis
+title: Render the key indicators as tiles
+desc:
+  Turns the key indicators into the row of tiles above the charts. Each tile shows the caption, the value and a detail; the hint of the indicator becomes the native tooltip of the tile.
+arg kpis: Indicators computed by [[compute_kpis]].
+value: One tile per indicator.
+see: Kpi, compute_kpis
+example:
+  tiles = app.render_kpis(app.compute_kpis(selection))
+  len(tiles), tiles[0].className
+  tiles[0].title
+  [part.children for part in tiles[5].children], tiles[5].children[1].className
+
+== render_runs_table
+title: Render the run table
+desc:
+  Builds the HTML table of the best or worst runs: rank, key level, clear time, reserve, item level, the team by role, affix, faction and completion time. A plain HTML table is sufficient here, since the rows arrive already sorted and limited, cells can hold composed content, and the table follows the colour scheme through the CSS variables.
+arg rows: Rows prepared by [[top_runs]].
+value: A `Table`, or a paragraph with a message when there are no rows.
+see: RunRow, top_runs, update_runs_table
+example:
+  table = app.render_runs_table(app.top_runs(selection.runs, limit=3))
+  type(table).__name__, table.className
+  head, body = table.children
+  [cell.children for cell in head.children.children]
+  len(body.children), app.render_runs_table([]).children
+
+== render_runs_table.members
+title: Table cell with the members of one role
+desc:
+  Builds the cell of the Tank, Healer or DPS column of a row. Every member of the role is on its own line with a dot in the class colour, the name and the specialisation; the DPS cell therefore has three lines.
+arg row: The row of the table.
+arg role: `"tank"`, `"healer"` or `"dps"`.
+value: The table cell.
+see: render_runs_table, RunRow
+example:
+  # members() is local to render_runs_table(); the sixth to eighth cell of a row are its results
+  table = app.render_runs_table(app.top_runs(selection.runs, limit=1))
+  cells = table.children[1].children[0].children
+  [len(cell.children) for cell in cells[5:8]]
+  [member.title for member in cells[7].children]
+
+== _header
+title: Top bar of the page
+desc:
+  Builds the bar with the title of the application, a link to the Raider.IO API and the switch of the colour scheme. Each option of the switch carries the description of its scheme as a tooltip.
+arg scheme_key: Key of the scheme that is selected at start.
+value: The top bar.
+see: build_layout, switch_scheme
+example:
+  header = app._header("light")
+  header.className
+  switch = header.children[1].children[1]
+  switch.id, switch.value, [option["value"] for option in switch.options]
+
+== _data_info
+title: Box with facts about the data and the controls
+desc:
+  Builds the collapsible box "O datech a ovládání" in the sidebar. Its facts are computed from the loaded data: number of runs, file, period, season, key levels, time zone, whether all runs beat the timer, and how many rows or item levels were unusable. They therefore remain correct for any file given by `--data`. Two closing items explain how the filters, charts and pages are operated.
+arg data: The dataset.
+value: A `Details` element with a summary and a list of facts.
+see: build_layout, RunData
+example:
+  info = app._data_info(data)
+  info.children[0].children
+  facts = info.children[1].children
+  len(facts)
+  facts[2].children
+
+== _filter_panel
+title: Panel with the global filters
+desc:
+  Builds the filters of the sidebar: period (two dropdowns), key levels (range slider), factions (checkboxes with the number of runs), required classes (multi-select), minimum item level and player name (inputs), the button "Zrušit filtry" and the status area.
+
+  The ranges and options of the controls are taken from the data, so the controls offer only values that exist; for example only days with at least one run can be chosen as the limits of the period. The values are nevertheless validated again on the server by [[build_filter]].
+arg data: The dataset.
+arg default: Filter whose values are the initial values of the controls.
+value: The panel as a `Section`.
+details:
+  The two text inputs use `debounce=True`: their value is sent when Enter is pressed or the field loses focus, not on every keystroke, because each change of a filter redraws all charts.
+see: build_filter, update_filters, reset_filters
+example:
+  panel = app._filter_panel(data, everything)
+  panel.className
+  blocks = panel.children[2].children
+  [block.children[0].children for block in blocks[1:]]
+
+== _cards
+title: All cards of the dashboard
+desc:
+  Creates the eight chart cards with their local controls and the card of the run table. The pages pick their cards from the returned dictionary, so the assignment of cards to pages is defined only by the constant `PAGES`.
+arg classes: Names of the classes offered by the "highlight class" dropdown of the chord diagram.
+value: Dictionary of cards keyed by the identifier prefix: `timeline`, `leaders`, `share`, `heatmap`, `dist`, `scatter`, `comps`, `chord` and `runs`.
+details:
+  The initial values of the controls defined here must match the defaults to which the callbacks fall back when they receive an invalid value.
+see: chart_card, _runs_card, _pages
+example:
+  cards = app._cards(data.bounds.classes)
+  list(cards)
+  cards["chord"].id, cards["chord"].children[0].children[0].children
+
+== _runs_card
+title: Card with the run table
+desc:
+  Builds the card of the run table with its three controls: sort key, order and number of rows. It is separate from [[chart_card]] because it holds a table instead of a graph.
+value: The card as a `Section`.
+see: _cards, update_runs_table
+example:
+  card = app._runs_card()
+  card.id, card.children[0].children[0].children
+  [block.children[1].id for block in card.children[1].children]
+
+== _pager
+title: Navigation between the pages
+desc:
+  Builds the page tabs, the indicator "Strana x z y" and the buttons for the previous and the next page. The tabs are radio buttons styled as pills; their value is the number of the active page. The user sets it by clicking a tab and the callback [[turn_page]] sets it for the buttons, so there is a single source of truth for the current page.
+value: The navigation as a `Nav` element.
+see: step_page, turn_page, show_page
+example:
+  pager = app._pager()
+  tabs, buttons = pager.children
+  tabs.id, tabs.value
+  [option["label"] for option in tabs.options]
+  [child.id for child in buttons.children]
+
+== _pages
+title: The page sections with their cards
+desc:
+  Creates one section per page of the constant `PAGES` and puts the cards of the page into it. All sections are rendered; only the first one starts visible.
+arg classes: Names of the classes, passed on to [[_cards]].
+value: The page sections in order.
+see: page_class, _cards, show_page
+example:
+  pages = app._pages(data.bounds.classes)
+  [(page.id, page.className, [card.id for card in page.children]) for page in pages]
+
+== build_layout
+title: Compose the whole page
+desc:
+  Puts the page together: the store with the validated filter, the top bar, the sidebar with the filters, the facts about the data and the footer, and the content column with the key indicators, the page tabs and the pages. The class of the root element selects the colour scheme.
+arg data: The dataset.
+arg scheme_key: Key of the colour scheme selected at start.
+value: The root `Div` of the application with the identifier `app-root`.
+see: create_app, _header, _filter_panel, _pager, _pages
+example:
+  layout = app.build_layout(data, "saronite")
+  layout.id, layout.className
+  store = layout.children[0]
+  store.id, store.data == everything.to_store()
+  [type(child).__name__ for child in layout.children[2].children]

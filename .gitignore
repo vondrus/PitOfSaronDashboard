@@ -24,3 +24,6 @@ Thumbs.db
 
 # Other
 .private/
+
+# Intermediate files of the reference manual (the PDF itself is kept in doc/)
+doc/manual/build/

@@ -1,0 +1,80 @@
+# Application and defaults
+__version__: Version of the application; printed by `--version` and on the first page of this manual.
+logger: Logger named `pos_dashboard`. Start-up information and unexpected errors of charts are written to it.
+APP_TITLE: Title of the browser tab.
+DEFAULT_DATA_PATH: Data file used when `--data` is not given: `pos_data.csv` next to the application.
+DEFAULT_HOST: Address the server listens on unless `--host` is given (loopback only).
+DEFAULT_PORT: TCP port used unless `--port` is given.
+DEFAULT_TIMEZONE: Time zone in which days, weekdays and hours are evaluated unless `--timezone` is given.
+DEFAULT_SCHEME: Key of the colour scheme selected at start unless `--scheme` is given.
+
+# Structure of the data
+SLOT_ROLES: Team slots of the CSV file and the role each slot represents.
+DPS_SLOTS: The slots whose role is `dps`.
+SLOT_FIELDS: Suffixes of the per-member columns, e.g. `tank_name` or `dps_2_ilvl`.
+REQUIRED_COLUMNS: Columns the CSV file must contain; checked by [[load_run_data]].
+ALL: Value of an option that means "no restriction".
+UNKNOWN: Text that replaces missing texts so that they form a regular category.
+OTHERS: Label of the treemap tile that merges the smallest categories.
+NBSP: Non-breaking space: thousands separator and the gap before the percent sign.
+FACTION_LABELS: Czech labels of the faction codes found in the data.
+SEASON_LABELS: Czech labels of season codes.
+WEEKDAYS: Czech names of weekdays, indexed like pandas `day_of_week` (0 = Monday).
+CLASS_COLORS: Official in-game colour of every character class.
+
+# Thresholds
+MIN_GROUP_RUNS: Smallest group for which medians and means are shown in rankings.
+MIN_CELL_RUNS: Smallest number of runs for which a heatmap cell shows a median or a mean.
+MAX_POINTS_ALL: Largest selection for which box and violin plots draw every run as a point.
+MAX_PLAYER_QUERY: Longest accepted text of the player search.
+MAX_TEAM_SIZE: Number of members of a Mythic+ team.
+SMALL_SELECTION: Selections smaller than this get a warning about unreliable statistics.
+SCATTER_SEED: Seed of the random sample of the scatter plot, so that the same runs are shown after every redraw.
+
+# Metrics and options of the chart controls
+METRICS: Registry of all [[Metric]] objects by their key.
+TIMELINE_METRICS: Metrics offered by the timeline.
+TIMELINE_GRANULARITY: Periods of the timeline: day or week.
+TIMELINE_SPLITS: Categories by which the timeline can be split into several lines.
+LEADER_DIMENSIONS: What the leaderboard ranks: specialisations, classes, players or races.
+LEADER_COLUMNS: Column of the members table that identifies an item of each leaderboard dimension.
+LEADER_ROLES: Role filter of the leaderboard.
+LEADER_METRICS: Metrics by which the leaderboard can be sorted.
+SORT_ORDER: Descending or ascending order (leaderboard and run table).
+SHARE_DIMENSIONS: Categories of the treemap.
+SHARE_LABELS: Label modes of the treemap tiles.
+HEATMAP_MODES: Pairs of axes offered by the heatmap.
+HEATMAP_METRICS: Values the heatmap can show.
+DISTRIBUTION_GROUPS: Categories by which clear times are grouped in the box or violin plot.
+DISTRIBUTION_KINDS: Box plot or violin plot.
+DISTRIBUTION_POINTS: Which individual runs are drawn as points: none, outliers or all.
+SCATTER_COLORS: Categories by which the points of the scatter plot are coloured.
+COMPOSITION_LEVELS: Level of detail of team compositions: specialisations or classes.
+COMPOSITION_METRICS: Metrics by which team compositions can be sorted.
+CHORD_MODES: Kinds of class pairs shown by the chord diagram.
+CHORD_DEFAULT_SHARE: Default threshold (per cent of runs) of the chord diagram for each mode.
+CHORD_MAX_SHARE: Upper end of the threshold slider of the chord diagram.
+CHORD_NONE: Value of the "no highlighted class" option.
+RUN_SORTS: Sort keys of the run table: key, Czech label and column of the runs table.
+
+# Texts, Plotly configuration and colour schemes
+FONT_FAMILY: Font stack shared by the page and the figures (system fonts only).
+DROPDOWN_LABELS: Czech texts for the built-in strings of `dcc.Dropdown`.
+PLOTLY_LOCALE_CS: Czech translation of Plotly.js strings and date formats.
+GRAPH_CONFIG: Plotly.js configuration shared by all graphs (locale, mode bar, PNG export).
+SCHEMES: The three [[ColorScheme]] objects by key: `frost`, `saronite` and `light`.
+NO_DATA: Message shown by a chart when no run matches the filters.
+
+# Geometry of the chord diagram
+CHORD_RIBBON_RADIUS: Radius at which the ribbons end, just inside the ring.
+CHORD_RING: Inner and outer radius of the ring of class segments.
+CHORD_LABEL_RADIUS: Radius of the circle on which class labels are placed.
+CHORD_LABEL_SPACING: Minimum vertical distance between two labels on one side of the diagram.
+CHORD_GAP: Gap between neighbouring segments in radians.
+
+# Layout of the page
+FILTER_STORE: Identifier of the `dcc.Store` that holds the validated global filter.
+PAGES: Pages of the dashboard: tab title and identifiers of the cards on each page.
+BASE_CSS: Stylesheet of the page; colours are CSS variables supplied by the colour scheme.
+PAGER_KEYS_SCRIPT: Inline JavaScript that lets the arrow keys switch pages.
+INDEX_TEMPLATE: HTML shell of the application into which Dash inserts its parts.

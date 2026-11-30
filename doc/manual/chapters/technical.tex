@@ -1,0 +1,405 @@
+% Chapter 2 - written by hand; tables of versions and the help text are generated (build/*.tex).
+\chapter{Technical information}\label{ch:technical}
+
+\section{Dependencies}\label{sec:dependencies}
+
+The application needs \textbf{Python \ManualPythonRequires} and four third-party libraries. Their
+minimum versions are declared in \code{pyproject.toml} (and repeated in \code{requirements.txt} for
+\code{pip}); the exact versions of all packages, including the indirect ones, are pinned in
+\code{uv.lock}. Table~\ref{tab:dependencies} lists the packages with the pinned versions, which are
+also the versions this manual was built and the tests were run with.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{1.9cm}>{\raggedright\arraybackslash}p{1.5cm}>{\raggedright\arraybackslash}p{1.45cm}>{\raggedright\arraybackslash}p{2.75cm}>{\raggedright\arraybackslash}p{6.2cm}@{}}
+\toprule
+\bfseries Package & \bfseries Required & \bfseries Version used & \bfseries Needed for & \bfseries Purpose\\ \midrule
+\DependencyRows
+\bottomrule
+\end{tabular}
+\caption{Python packages. ``Runtime'' packages are needed to run the dashboard; the groups \code{dev}
+and \code{docs} of \code{pyproject.toml} are needed only for the tests and for rebuilding this manual.}
+\label{tab:dependencies}
+\end{table}
+
+From the standard library the application uses, among others, \code{argparse} (command line),
+\code{dataclasses}, \code{functools} (cache of selections), \code{zoneinfo} (time zones),
+\code{socket} (check of the port) and \code{logging}.
+
+The dashboard is used in a web browser. Any current version of Chrome, Edge, Firefox or Safari is
+suitable; the stylesheet relies on the CSS functions \code{color-mix()} and \code{:has()}, which
+browsers support since 2023. No internet connection is needed while the dashboard runs.
+
+Rebuilding this manual additionally requires a TeX distribution with XeLaTeX and the fonts TeX Gyre
+Termes, TeX Gyre Heros and DejaVu Sans Mono, and Google Chrome for the screenshots.
+
+\section{Installation}\label{sec:installation}
+
+\begin{enumerate}[leftmargin=1.8em,itemsep=0.5em]
+  \item \textbf{Check Python.} Version 3.11 or newer is required:
+\begin{literal}
+python --version
+\end{literal}
+
+  \item \textbf{Get the project.} Clone the repository (or unpack its archive) and enter its folder.
+        The data file \code{pos\_data.csv} is part of the project.
+\begin{literal}
+git clone https://github.com/vondrus/PitOfSaronDashboard.git
+cd PitOfSaronDashboard
+\end{literal}
+
+  \item \textbf{Install the dependencies} in one of two ways.
+
+        \emph{Variant A -- uv (recommended).} With the tool \code{uv}
+        (\url{https://docs.astral.sh/uv/}) no separate installation step is needed. The following
+        command creates a virtual environment in \code{.venv}, installs exactly the versions pinned
+        in \code{uv.lock} and starts the dashboard:
+\begin{literal}
+uv run pos_dashboard.py
+\end{literal}
+
+        \emph{Variant B -- pip and a virtual environment.}
+\begin{literal}
+python -m venv .venv
+source .venv/bin/activate            # Windows: .venv\Scripts\activate
+pip install -r requirements.txt
+\end{literal}
+
+  \item \textbf{Verify the installation.} The command prints the name and the version of the
+        application (\code{pos\_dashboard \ManualVersion}); with variant~A prefix it with \code{uv run}.
+\begin{literal}
+python pos_dashboard.py --version
+\end{literal}
+\end{enumerate}
+
+The project can also be installed as a package with \code{pip install .}; it then provides the command
+\code{pos-dashboard}. In that case give the data file explicitly with \code{-{}-data}, because the
+default path points next to the installed module.
+
+\section{Starting the application}\label{sec:running}
+
+Start the server from the folder of the project and open the printed address in a web browser:
+
+\begin{literal}
+python pos_dashboard.py              # or: uv run pos_dashboard.py
+\end{literal}
+
+The application loads and checks the data, reports the number of runs and the address
+(\url{http://127.0.0.1:8050/} by default) and serves the dashboard until it is stopped with
+\code{Ctrl+C}. All settings are optional command-line arguments (Table~\ref{tab:arguments}).
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{7.3cm}@{}}
+\toprule
+\normalfont\bfseries Argument & \bfseries Default & \bfseries Meaning\\ \midrule
+-d, --data \textrm{\emph{PATH}} & \code{pos\_data.csv} in the folder of the application & CSV file with the runs\\
+--host \textrm{\emph{ADDRESS}} & \code{127.0.0.1} & address the server listens on; \code{0.0.0.0} makes
+  the dashboard reachable from other computers\\
+-p, --port \textrm{\emph{PORT}} & \code{8050} & TCP port of the server, 1--65535\\
+-s, --scheme \textrm{\emph{KEY}} & \code{frost} & colour scheme selected at start: \code{frost},
+  \code{saronite} or \code{light}\\
+-t, --timezone \textrm{\emph{ZONE}} & \code{Europe/Prague} & IANA time zone in which days, weekdays and
+  hours are evaluated\\
+--debug & off & development mode of Dash with automatic reloading; for local development only\\
+--version & -- & print the version and exit\\
+-h, --help & -- & print the help and exit\\
+\bottomrule
+\end{tabular}
+\caption{Command-line arguments.}\label{tab:arguments}
+\end{table}
+
+For example, to use another data file, port, colour scheme and time zone:
+
+\begin{literal}
+python pos_dashboard.py --data data/pos_data.csv --port 8080 --scheme light --timezone UTC
+\end{literal}
+
+The help of the application itself is in Czech, like the rest of its user interface:
+
+\input{build/help}
+
+Problems at start are reported as short Czech messages on the standard error output and by the exit
+code of the process (Table~\ref{tab:startup}); a traceback is never shown.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{5.3cm}>{\raggedright\arraybackslash}p{7.9cm}>{\centering\arraybackslash}p{1.2cm}@{}}
+\toprule
+\bfseries Situation & \bfseries Reaction & \bfseries Exit code\\ \midrule
+The data file is missing, is not a file, is empty or cannot be read as CSV; required columns are
+missing; no row is valid & ``\emph{Chyba:}'' followed by the reason (all missing columns are listed) and
+a hint to use \code{-{}-data} & 1\\
+The port is occupied or the address cannot be resolved & ``\emph{Chyba: server nelze spustit}''
+followed by the reason and a hint to check \code{-{}-host} and \code{-{}-port} & 2\\
+An argument has an invalid value: port outside 1--65535, unknown time zone or colour scheme &
+usage line and the reason, printed by \code{argparse} & 2\\
+The server was stopped by the user & -- & 0\\
+\bottomrule
+\end{tabular}
+\caption{Start-up problems and exit codes.}\label{tab:startup}
+\end{table}
+
+\section{Using the dashboard}\label{sec:using}
+
+\subsection{Layout of the page}
+
+The page fills the browser window and is divided into three areas that stay in place while the user
+works (Figure~\ref{fig:overview}): the top bar, the sidebar with the global filters and the content
+area with the key indicators, the page tabs and the cards of the current page. Every card contains one
+chart with its own controls. On screens lower than about 720 pixels the content area scrolls, and on
+windows narrower than 1200 pixels the filters move above the content.
+
+\begin{landscape}
+\begin{figure}[H]
+\centering
+\newcommand{\OverviewWidth}{0.92\linewidth}
+\input{build/overview}
+\caption{The first page of the dashboard in the light colour scheme. \OverviewLegend.}\label{fig:overview}
+\end{figure}
+\end{landscape}
+
+\subsection{Global filters}
+
+The filters in the sidebar (Figure~\ref{fig:filters}) restrict the runs shown by all pages, charts,
+indicators and the table. Their conditions are combined: a run must satisfy all of them.
+
+\begin{description}[leftmargin=1.6em,style=nextline,font=\bfseries,itemsep=0.3em]
+  \item[Období od / Období do] First and last day of the period. Only days with at least one run are
+        offered. If the first day is later than the last one, the two are swapped and a warning says so.
+  \item[Úroveň klíče] Range slider with both ends of the interval of key levels.
+  \item[Frakce] Factions of the teams; the number of runs is shown with each. At least one faction
+        must stay checked, otherwise nothing can match and an error is shown.
+  \item[Třídy v týmu] Multi-select of classes that must \emph{all} be present in the team. More than
+        five classes cannot be satisfied by a team of five and are reported as an error.
+  \item[Min. Ø item level týmu] Lowest accepted mean item level of the team. The valid range is shown
+        in the label; a value outside it is ignored with a warning.
+  \item[Hráč (část jména)] Shows only runs in which a player whose name contains the text took part;
+        upper and lower case are not distinguished. Confirm the text with Enter.
+  \item[Zrušit filtry] Returns all filters to their initial state.
+\end{description}
+
+The line under the heading always tells how many runs match the filters. Messages about corrected or
+unusable values appear right below it, as do a warning when fewer than 30 runs match (statistics of so
+few runs are unreliable) and an error when no run matches.
+
+\begin{figure}[H]
+\centering
+\begin{minipage}[t]{0.37\linewidth}\centering
+  \includegraphics[width=\linewidth]{filters}
+\end{minipage}\hspace{0.08\linewidth}%
+\begin{minipage}[t]{0.37\linewidth}\centering
+  \includegraphics[width=\linewidth]{filters_warning}
+\end{minipage}
+\caption{The global filters in their initial state (left) and after an item level outside the range
+of the data was entered (right): the value is not applied and a warning gives the valid range.}
+\label{fig:filters}
+\end{figure}
+
+\subsection{Key indicators and pages}
+
+The row of seven tiles above the charts (Figure~\ref{fig:kpis}) summarises the selected runs: their
+number and share of all runs, the median clear time with the mean reserve to the limit, the fastest
+run, the highest key, the mean item level of the teams and the most played tank and healer
+specialisations. Holding the mouse over a tile shows an explanation of the indicator.
+
+The charts are spread over six pages. A page is opened by its tab, by the buttons ``Předchozí'' and
+``Další'' or by the arrow keys $\leftarrow$ and $\rightarrow$ (unless a form control has the focus).
+Filters and all chart settings are kept when the page changes.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{kpis}\\[0.6em]
+\includegraphics[width=\linewidth]{pager}
+\caption{Key indicators (top) and the page tabs with the paging buttons (bottom).}\label{fig:kpis}
+\end{figure}
+
+\subsection{Pages and their charts}
+
+\paragraph{Page 1 -- Vývoj v čase (development in time).}
+The \emph{timeline} shows a metric per day or per week. ``Metrika'' selects the metric, ``Rozdělit
+podle'' splits the line by key level, affix, faction or tank specialisation, ``Granularita'' switches
+between days and weeks and ``Kumulativně'' shows the running total of the number of runs. The
+\emph{heatmap} shows either when the runs are completed (weekday by hour), which tank and healer
+specialisations play together, or which DPS classes are played on which key level; ``Hodnota'' selects
+the number of runs, the share within a column, the median time or the mean key level.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.495\linewidth]{card_timeline}\hfill\includegraphics[width=0.495\linewidth]{card_heatmap}
+\caption{Page 1: timeline and heatmap.}\label{fig:page1}
+\end{figure}
+
+\paragraph{Page 2 -- Specializace a třídy (specialisations and classes).}
+The \emph{leaderboard} ranks specialisations, classes, players or races (``Položky''), optionally for
+one role only, by the metric chosen in ``Řadit podle''; the order and the number of bars can be set and
+the bars can use the in-game class colours. For metrics that are medians or means, items with fewer
+than five runs are hidden and a note says how many. The \emph{treemap} shows the shares of a category;
+when there are more categories than ``Max. dlaždic'', the smallest ones are merged into the tile
+``Ostatní''.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.495\linewidth]{card_leaders}\hfill\includegraphics[width=0.495\linewidth]{card_share}
+\caption{Page 2: leaderboard and treemap of shares.}\label{fig:page2}
+\end{figure}
+
+\paragraph{Page 3 -- Časy a výkon (times and performance).}
+The \emph{distribution} chart compares clear times between groups as box plots or violin plots, with
+the time limit drawn as a dashed line and the number of runs printed under each group. ``Body''
+controls which individual runs are drawn; all points are available for at most 5,000 runs. In the
+\emph{scatter plot} every point is one run; ``Barva podle'' selects the colouring, the slider limits
+the number of points (a random sample is drawn) and ``Lineární trend'' adds the trend line, whose slope
+and correlation are given in a note. Holding the mouse over a point shows the run with its complete
+team (Figure~\ref{fig:hover}).
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.495\linewidth]{card_dist}\hfill\includegraphics[width=0.495\linewidth]{card_scatter}
+\caption{Page 3: distribution of clear times and scatter plot.}\label{fig:page3}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.62\linewidth]{hover_scatter}
+\caption{Details on hover: key level, time and reserve, item level, completion time, affix, faction
+and the five members of the team.}\label{fig:hover}
+\end{figure}
+
+\paragraph{Page 4 -- Složení týmů (team compositions).}
+The chart ranks whole teams: tank, healer and three DPS in any order. ``Úroveň detailu'' switches
+between specialisations and classes, ``Řadit podle'' selects the metric, ``Min. počet runů'' removes
+rare compositions and the slider sets the number of bars.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{card_comps}
+\caption{Page 4: the most successful team compositions.}\label{fig:page4}
+\end{figure}
+
+\paragraph{Page 5 -- Vazby mezi třídami (links between classes).}
+The chord diagram shows how often two classes meet in one run. ``Zobrazení'' selects all pairs of
+classes in the team, pairs among the DPS players, or the pair of tank and healer; ``Min. podíl runů''
+hides links that occur in fewer runs. A class is highlighted by choosing it in ``Zvýraznit třídu'' or by
+\textbf{clicking its segment}; clicking it again removes the highlight (Figure~\ref{fig:page5}). The
+note above the diagram explains how to read it and lists the most frequent links.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{card_chord_highlight}
+\caption{Page 5: chord diagram after a click on the segment of the class Mage. The hover box shows the
+number of runs with the class and the sum of its displayed links.}\label{fig:page5}
+\end{figure}
+
+\paragraph{Page 6 -- Žebříček runů (table of runs).}
+The table lists individual runs with the complete team. ``Řadit podle'' and ``Pořadí'' choose between
+the best and the worst runs by clear time, key level, reserve, item level or date; ``Počet řádků''
+accepts 1 to 100 rows. Coloured dots show the classes of the players.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{card_runs}
+\caption{Page 6: table of runs.}\label{fig:page6}
+\end{figure}
+
+\subsection{Tools common to all charts}
+
+\begin{itemize}
+  \item \textbf{Hover.} Moving the mouse over a chart shows the exact values in Czech.
+  \item \textbf{Legend.} A click on an item of the legend hides or shows its series; a double click
+        shows that series alone.
+  \item \textbf{Tool bar.} It appears in the upper right corner of a chart under the mouse: download
+        as PNG, zoom, pan, zoom in and out, automatic scale and reset of the axes. A region can also be
+        zoomed by dragging over it; a double click restores the view.
+  \item \textbf{Notes.} The blue line ``Informace'' above a chart can be unfolded by a click; it
+        holds explanations such as hidden small groups or the size of a random sample.
+\end{itemize}
+
+\subsection{Colour schemes}
+
+The switch ``Barevné schéma'' in the top bar changes the colours of the page and of all charts at once
+(Figure~\ref{fig:schemes}). The scheme used at start is set by the argument \code{-{}-scheme}.
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.325\linewidth]{scheme_frost}\hfill
+\includegraphics[width=0.325\linewidth]{scheme_saronite}\hfill
+\includegraphics[width=0.325\linewidth]{scheme_light}
+\caption{The same page in the schemes ``Ledová koruna'', ``Saronit'' and ``Denní světlo''.}\label{fig:schemes}
+\end{figure}
+
+\subsection{Messages and handling of errors}\label{sec:errors}
+
+The dashboard never fails silently and never shows a technical error to the user. Three kinds of
+messages are used: \emph{information} (blue) explains what a chart shows, a \emph{warning} (orange)
+says that an input was corrected or that a result should be read with care, and an \emph{error} (red)
+says that nothing can be shown and why. Table~\ref{tab:errors} summarises the situations.
+
+\begin{table}[H]
+\centering\small
+\begin{tabular}{@{}>{\raggedright\arraybackslash}p{6.4cm}>{\raggedright\arraybackslash}p{8.2cm}@{}}
+\toprule
+\bfseries Situation & \bfseries Reaction of the dashboard\\ \midrule
+Invalid or duplicated rows in the data file, item level 0 & rows are left out, the value is treated as
+  missing; reported in the box ``O datech a ovládání''\\
+First day after the last day; date or key level outside the data & the values are swapped or clamped
+  and a warning tells which values were used\\
+Item level outside the range of the data or not a number & the filter is not applied; a warning gives
+  the valid range\\
+No faction selected, more than five required classes, player not found & error message; charts,
+  indicators and the table show ``no data'' (Figure~\ref{fig:nodata})\\
+Very small selection & warning that the statistics may be unreliable\\
+Number in a local control outside its range & the nearest allowed value is used and a warning is shown
+  (Figure~\ref{fig:warning})\\
+No item reaches a threshold (minimum runs of a composition, minimum share of a link) & the chart asks
+  to lower the threshold\\
+Meaningless combination of options, e.g. a cumulative median & the option is ignored and a note
+  explains why\\
+Too many points to draw; too few runs for a trend or for a heatmap cell & the output is limited and a
+  note explains it\\
+Unexpected error while a chart is drawn & the chart shows an error message, the rest of the dashboard
+  keeps working; details go to the log\\
+\bottomrule
+\end{tabular}
+\caption{Situations handled while the dashboard is used.}\label{tab:errors}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{error_no_data}
+\caption{A player that does not occur in the data was searched for: the error is explained under the
+filters, the indicators are empty and both charts say that there is no data.}\label{fig:nodata}
+\end{figure}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\linewidth]{card_comps_warning}
+\caption{The minimum number of runs was set to 5000, outside the allowed range 1--1000. The warning
+lists both consequences: the value was limited to 1000, and no composition has that many runs.}
+\label{fig:warning}
+\end{figure}
+
+\section{Tests and rebuilding this manual}\label{sec:tests}
+
+The automated tests in \code{tests/test\_pos\_dashboard.py} cover loading and cleaning of the data,
+validation of filters and inputs, all combinations of options of all charts, the behaviour for an empty
+selection, paging and the command-line interface:
+
+\begin{literal}
+uv run --group dev pytest            # or: pip install pytest && python -m pytest
+\end{literal}
+
+This manual is generated by \code{doc/manual/build\_manual.py}. The script reads the source code,
+combines it with the descriptions in \code{doc/manual/reference/}, runs every example against the data
+file and typesets the result with XeLaTeX. It stops with an error when a class, a function or an
+argument is not described, when a description refers to something that no longer exists, when an
+example fails, or when the typesetting reports a defect.
+
+\begin{literal}
+uv run --group docs doc/manual/build_manual.py            # builds the manual
+uv run --group docs doc/manual/build_manual.py --images   # also retakes the screenshots
+\end{literal}
+
+The manual is written to \code{doc/Pit\_of\_Saron\_Dashboard\_Manual.pdf} in the folder of the project.
+The option \code{-{}-output} sets another name or location of the PDF file; a relative path is taken
+from the current directory.

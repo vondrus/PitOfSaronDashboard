@@ -1,0 +1,131 @@
+The first section of the module holds everything that can be tuned without touching the logic: defaults of the command-line arguments, thresholds, Czech labels, the registry of metrics, the options of all chart controls and the three colour schemes. The option dictionaries `{value: Czech label}` serve two purposes: they fill the dropdowns and radio buttons of the page, and they are the whitelist against which the callbacks check values received from the browser (see [[choice]]).
+
+Besides the constants listed in the table below, the section defines two classes and one function.
+
+== Metric
+title: An aggregated metric that charts can display
+desc:
+  Describes one metric, e.g. "number of runs" or "median clear time": its Czech label and its kind. The kind decides how values are formatted (see [[format_metric]]) and how the value axis is configured (see [[apply_value_axis]]), so a chart can show any metric offered by its dropdown through the same code.
+
+  All metrics live in the registry `METRICS`, keyed by the name of the column that [[aggregate_runs]] produces for them.
+field label: Czech name of the metric, used in dropdowns, axis titles and hover texts.
+field kind: One of `"count"`, `"percent"`, `"duration"`, `"level"` (key level) or `"ilvl"` (item level).
+see: Metric.zero_based, metric_options, format_metric
+example:
+  metric = app.METRICS["median_time"]
+  metric
+  metric.zero_based
+  sorted(app.METRICS)
+
+== Metric.zero_based
+title: Should a bar chart of this metric start at zero?
+desc:
+  Counts and shares are compared by the length of their bars, which is honest only when the axis starts at zero. Durations, key levels and item levels differ by a few per cent between items, so their axes are zoomed to the data range instead (and the axis title says so).
+value: `True` for the kinds `"count"` and `"percent"`, `False` for all others.
+see: apply_value_axis
+example:
+  {key: metric.zero_based for key, metric in app.METRICS.items()}
+
+== metric_options
+title: Options of a metric dropdown
+desc:
+  Builds the `{value: label}` dictionary of a metric dropdown from a list of metric keys. Every chart offers only the metrics that make sense for it; the constants `TIMELINE_METRICS`, `LEADER_METRICS`, `HEATMAP_METRICS` and `COMPOSITION_METRICS` are created by this function.
+arg keys: Keys of the registry `METRICS`, in the order in which they should be offered.
+value: Dictionary mapping each key to the Czech label of its metric.
+raises: `KeyError` when a key is not present in `METRICS`.
+see: Metric, options
+example:
+  app.metric_options(("count", "median_time", "max_key"))
+  app.TIMELINE_METRICS == app.metric_options(app.TIMELINE_METRICS)
+
+== ColorScheme
+title: Visual theme shared by the page and the figures
+desc:
+  A colour scheme is the single source of truth for all colours of the dashboard. Plotly figures cannot read CSS, so the same object generates both the CSS variables of the page ([[ColorScheme.css_variables]]) and the Plotly template of the figures ([[ColorScheme.template]]); the page and the charts therefore always match.
+
+  Three schemes are defined in the constant `SCHEMES`: `frost` ("Ledová koruna", dark blue, the default), `saronite` ("Saronit", dark green and violet) and `light` ("Denní světlo", light, with the Okabe–Ito palette that remains distinguishable for colour-blind readers).
+field key: Identifier used in `SCHEMES`, in the `--scheme` argument and in the CSS class `scheme-<key>`.
+field label: Czech name shown by the scheme switch.
+field description: Czech description shown as a tooltip of the switch.
+field dark: Whether the scheme is dark; selects the built-in Plotly template and the browser's `color-scheme`.
+field background: Background colour of the page.
+field surface: Background of cards, the sidebar and the plotting area.
+field input_background: Background of inputs, dropdowns and hover labels.
+field text: Main text colour.
+field muted: Colour of secondary text, axis titles and inactive elements.
+field border: Colour of thin borders and grid lines.
+field border_strong: Colour of emphasised borders and axis lines.
+field accent: Accent colour: active controls, single-colour bars and lines.
+field info: Colour of informational notes.
+field warning: Colour of warnings.
+field danger: Colour of errors and of the time-limit line.
+field colorway: Qualitative palette for unordered categories.
+field sequential: Colour scale for heatmaps and for ordered categories such as key levels.
+see: ColorScheme.color, ColorScheme.ordinal_colors, ColorScheme.template, ColorScheme.css_variables, build_stylesheet
+example:
+  [(s.key, s.label, s.dark) for s in app.SCHEMES.values()]
+  scheme.key, scheme.accent, scheme.surface
+  scheme.colorway
+
+== ColorScheme.color
+title: Qualitative colour of a category
+desc:
+  Returns the colour for the category with the given index. When there are more categories than colours in the palette, the index wraps around, so the method never fails.
+arg index: Zero-based index of the category.
+value: Colour as a hexadecimal string.
+see: ColorScheme.ordinal_colors, class_color
+example:
+  scheme.color(0), scheme.color(1)
+  # the light palette has 8 colours: index 8 wraps around to the first one
+  len(scheme.colorway), scheme.color(8) == scheme.color(0)
+
+== ColorScheme.ordinal_colors
+title: Colours of increasing intensity for ordered categories
+desc:
+  Samples the sequential scale of the scheme at evenly spaced positions. It is used where categories have a natural order (key levels), so that the order is visible in the colours.
+arg count: Number of colours needed.
+value: List of `count` colours as `rgb(...)` strings.
+details:
+  Only a part of the scale is used: the end closest to the page background is skipped (the dark start in dark schemes, the pale yellow end in the light scheme), so every colour remains visible. A single category gets the middle of that range.
+see: ColorScheme.color
+example:
+  levels = sorted(data.runs["mythic_level"].unique())
+  dict(zip([f"+{level}" for level in levels], scheme.ordinal_colors(len(levels))))
+  scheme.ordinal_colors(1)
+
+== ColorScheme.template
+title: Plotly template of the scheme
+desc:
+  A Plotly layout template that gives every figure the colours and the font of the scheme: backgrounds, grid and axis lines, qualitative palette, sequential scale, hover labels and a transparent legend. It is derived from the built-in `plotly_dark` or `plotly_white` template, so everything that is not overridden keeps sensible defaults. [[base_figure]] applies it to each figure.
+value: The template; it is built on first access and then cached for the lifetime of the scheme.
+see: base_figure, ColorScheme.css_variables
+example:
+  template = scheme.template
+  template.layout.paper_bgcolor, template.layout.font.color
+  list(template.layout.colorway[:3])
+  scheme.template is template
+
+== ColorScheme.css_variables
+title: CSS custom properties of the scheme
+desc:
+  Returns the CSS variables through which the page takes its colours from the scheme. Lower-case variables (`--bg`, `--accent`, ...) are used by the stylesheet of the application; the `--Dash-*` variables are the ones from which the Dash 4 core components (dropdowns, sliders, inputs) take their colours, so those components follow the scheme without any override of their internal classes.
+value: Dictionary mapping variable names to CSS values. [[build_stylesheet]] writes it into the rule `.scheme-<key>`.
+see: build_stylesheet, ColorScheme.template
+example:
+  variables = scheme.css_variables()
+  len(variables)
+  variables["--bg"], variables["--accent"], variables["--shadow"]
+  variables["--Dash-Fill-Interactive-Strong"]
+
+== ColorScheme.css_variables.tint
+title: Translucent variant of the accent colour
+desc:
+  Builds a CSS `color-mix()` expression that mixes the accent colour with transparency. The browser computes the result, so no additional colour constants are needed per scheme. The tints are used for hover and active states of controls.
+arg percent: Share of the accent colour in the mixture, 0–100.
+value: CSS expression such as `color-mix(in srgb, #0072b2 14%, transparent)`.
+see: ColorScheme.css_variables
+example:
+  # tint() is local to css_variables(); its results are visible in the returned dictionary
+  variables = scheme.css_variables()
+  variables["--accent-soft"]
+  variables["--Dash-Fill-Primary-Active"]

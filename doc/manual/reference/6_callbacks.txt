@@ -1,0 +1,359 @@
+The callbacks connect the controls of the page with the data layer and the figure builders. The data flows in one direction:
+
+- the seven filter controls trigger [[update_filters]], which validates them, stores the validated filter in the `dcc.Store` of the page and refreshes the status line and the key indicators,
+- every chart and the run table has its own callback, which listens to that store, to the colour scheme and to the chart's own controls only.
+
+A local control therefore redraws just its own chart, while a change of a filter redraws everything. The store holds the small description of the filter, not data; the dataset stays in the memory of the server and the selection that belongs to a filter is cached, because one change of a filter triggers nine callbacks that all need the same subset of runs.
+
+All callbacks are defined inside [[register_callbacks]] as closures over the dataset. They are therefore not attributes of the module; the examples obtain them from the running application with the helper `callback()` described in section 1.6 and call them directly with the values the browser would send. Whatever arrives from the browser is checked again with [[choice]] and [[coerce_int]] before it is used. For every callback the part *Callback wiring* lists the component properties it writes (outputs), the ones that trigger it (inputs) and the ones it only reads (state), as registered in the application.
+
+== clicked_class
+title: Class name of a clicked chord segment
+desc:
+  Extracts the name of the class from the click data of the chord diagram. The invisible markers placed along each class segment carry the name as the first item of their `customdata`. Clicks elsewhere, e.g. on a ribbon, and malformed click data yield `None` instead of an exception.
+arg click_data: Value of the `clickData` property of the graph.
+value: The class name, or `None` when the click did not hit a class segment.
+see: highlight_clicked_class, build_chord_figure
+example:
+  app.clicked_class({"points": [{"curveNumber": 69, "customdata": ["Mage", "5 123", "8 046"]}]})
+  # a click on a ribbon carries no customdata; missing click data are harmless as well
+  app.clicked_class({"points": [{"curveNumber": 3}]}) is None, app.clicked_class(None) is None
+
+== register_callbacks
+title: Register all callbacks of the application
+desc:
+  Defines the callbacks of the dashboard and registers them with a Dash application. The callbacks are closures over the dataset rather than users of a global variable, so an application can be created for any dataset.
+
+  The function also creates the cache of selections: `functools.lru_cache` with 64 entries, keyed by the hashable [[RunFilter]]. After a change of a filter all chart callbacks ask for the same selection and only the first one computes it; returning to an earlier filter is immediate as well.
+arg app: The Dash application whose layout was built by [[build_layout]].
+arg data: The dataset the callbacks work with.
+value: `None`; the callbacks are added to `app`.
+see: create_app, update_filters, select_runs
+example:
+  from dash import Dash
+  other = Dash("example")
+  other.layout = app.build_layout(data, "light")
+  app.register_callbacks(other, data)
+  names = sorted(item["callback"].__wrapped__.__name__ for item in other.callback_map.values())
+  len(names)
+  names[:5]
+
+== register_callbacks.scheme_of
+title: Colour scheme for a key received from the browser
+desc:
+  Looks up the colour scheme selected by the scheme switch. An unknown or missing key falls back to the default scheme, so a manipulated request cannot break a chart.
+arg key: Value of the scheme switch.
+value: The colour scheme.
+see: ColorScheme, choice, switch_scheme
+example:
+  import inspect
+  # scheme_of() lives in the closure of the chart callbacks; inspect makes it reachable here
+  chart = inspect.getclosurevars(callback("update_timeline")).nonlocals["chart"]
+  scheme_of = inspect.getclosurevars(chart).nonlocals["scheme_of"]
+  scheme_of("saronite").label, scheme_of("no such scheme").key, scheme_of(None).key
+
+== register_callbacks.chart
+title: Common body of all chart callbacks
+desc:
+  Does what every chart callback has to do: it resolves the colour scheme, restores the filter from the store, takes the selection of that filter from the cache, calls the figure builder with the validated options and renders the notes of the chart.
+
+  It is also the last line of defence. An unexpected exception inside a builder is caught and logged, the chart shows a message and an error box, and all other parts of the dashboard keep working.
+arg builder: The figure builder to call, e.g. [[build_timeline_figure]].
+arg filters: Content of the filter store, as produced by [[RunFilter.to_store]].
+arg scheme_key: Value of the scheme switch.
+arg extra: Alerts produced while validating the local controls; `None` items are ignored.
+arg kwargs [Any]: Validated options passed on to the builder.
+value: The figure and the rendered notes: the two outputs of a chart callback.
+see: ChartResult, render_alerts, message_figure
+example:
+  import inspect
+  chart = inspect.getclosurevars(callback("update_timeline")).nonlocals["chart"]
+  figure, notes = chart(app.build_heatmap_figure, store, "light", mode="tank_healer")
+  figure.data[0].type, len(notes)
+  # an exception inside a builder does not break the page
+  def broken(selection, scheme):
+      raise RuntimeError("something unexpected")
+  figure, notes = chart(broken, store, "light")
+  figure.layout.annotations[0].text, notes[0].className
+
+== register_callbacks.switch_scheme
+title: Switch the colour scheme of the page
+desc:
+  Recolours the page by replacing the scheme class of the root element; the stylesheet contains the variables of all three schemes. The charts are redrawn by their own callbacks, which listen to the scheme switch as well, because the colours of a Plotly figure are part of the figure and cannot be changed through CSS.
+arg scheme_key: Value of the scheme switch.
+value: The new `className` of the root element.
+see: build_stylesheet, ColorScheme
+example:
+  switch_scheme = callback("switch_scheme")
+  switch_scheme("saronite"), switch_scheme("unknown")
+
+== register_callbacks.turn_page
+title: Go to the previous or the next page
+desc:
+  Reacts to the buttons "Předchozí" and "Další" and to the arrow keys, which click those buttons. It only moves the selected page tab; showing the page is the job of [[show_page]]. Dash's callback context tells which of the two buttons was clicked.
+arg _prev: Number of clicks of the "previous" button; only the fact that it changed matters.
+arg _next: Number of clicks of the "next" button.
+arg current: Number of the currently selected page tab.
+value: The new page number, kept within the existing pages by [[step_page]].
+see: step_page, show_page, _pager
+example:
+  turn_page = callback("turn_page")
+  turn_page.__name__
+  # the callback needs Dash's callback context (which button fired), so it cannot be called
+  # outside the application; these are the values it returns on page 3 and on the last page
+  app.step_page(3, -1), app.step_page(3, 1), app.step_page(6, 1)
+
+== register_callbacks.show_page
+title: Show the active page
+desc:
+  Runs whenever the selected page tab changes, whether by a click on a tab, by a button or by an arrow key. It makes the active page visible and hides the others, disables the "previous" button on the first page and the "next" button on the last one, and updates the page indicator.
+arg value: Number of the selected page tab.
+value: A tuple with the class names of the six page sections, the disabled state of the two buttons and the text of the indicator.
+see: page_class, step_page, turn_page
+example:
+  show_page = callback("show_page")
+  *classes, previous_disabled, next_disabled, indicator = show_page(6)
+  classes
+  previous_disabled, next_disabled, indicator
+  show_page("not a number")[-1]
+
+== register_callbacks.reset_filters
+title: Reset all filters
+desc:
+  Reacts to the button "Zrušit filtry": it puts every filter control back to its initial value. The changed controls in turn trigger [[update_filters]], so the whole dashboard returns to the unfiltered state.
+arg _: Number of clicks of the button; only the fact that it changed matters.
+value: A tuple with the initial values of the seven filter controls: start and end of the period, key range, factions, classes, minimum item level and player.
+see: RunFilter.default, update_filters
+example:
+  reset_filters = callback("reset_filters")
+  reset_filters(1)
+
+== register_callbacks.update_filters
+title: Validate the filters and publish the result
+desc:
+  The only callback that reads the filter controls. It validates their values ([[build_filter]]), selects the matching runs and produces three things: the validated filter for the store, which then triggers all charts and the run table; the status line with the validation messages and with a comment on an empty or small selection; and the key indicators.
+arg start [str | None]: Value of the dropdown "Období od", an ISO date.
+arg end [str | None]: Value of the dropdown "Období do", an ISO date.
+arg key_range [list[int]]: Value of the range slider of key levels.
+arg factions [list[str]]: Checked faction codes.
+arg classes [list[str]]: Classes selected in the multi-select.
+arg min_ilvl [float | None]: Value of the minimum item level input.
+arg player [str | None]: Text of the player search.
+value: A tuple with the stored form of the filter, the children of the status area and the tiles of the key indicators.
+see: build_filter, describe_selection, render_status, compute_kpis
+example:
+  update_filters = callback("update_filters")
+  # the period is given in the wrong order on purpose
+  stored, status, tiles = update_filters(
+      "2026-04-07", "2026-04-01", [18, 22], ["mixed"], ["Mage"], None, ""
+  )
+  stored["start"], stored["end"], stored["key_min"], stored["classes"]
+  status[0].children[1].children, [box.className for box in status[1:]]
+  len(tiles), tiles[0].children[1].children
+
+== register_callbacks.update_timeline
+title: Redraw the timeline
+desc:
+  Chart callback of the card "Vývoj v čase". It whitelists the four local options and calls [[build_timeline_figure]] through the common helper [[register_callbacks.chart]].
+arg filters [dict]: Content of the filter store.
+arg scheme_key [str]: Value of the scheme switch.
+arg metric [str]: Value of the dropdown "Metrika".
+arg split [str]: Value of the dropdown "Rozdělit podle".
+arg granularity [str]: Value of the radio buttons "Granularita".
+arg cumulative [list[str]]: Value of the checkbox "Kumulativně": `["on"]` or an empty list.
+value: A tuple with the figure and the rendered notes.
+see: build_timeline_figure, choice
+example:
+  update_timeline = callback("update_timeline")
+  figure, notes = update_timeline(store, "frost", "median_time", "faction_label", "week", ["on"])
+  [trace.name for trace in figure.data]
+  [item.children for item in notes[0].children[1].children]
+  # an unknown option value falls back to the default metric
+  figure, notes = update_timeline(store, "frost", "no_such_metric", "none", "day", [])
+  figure.layout.yaxis.title.text
+
+== register_callbacks.update_leaders
+title: Redraw the leaderboard
+desc:
+  Chart callback of the card "Žebříček". It validates the options and the number of items and calls [[build_leaderboard_figure]]. Even the value of a slider is validated, like every number that comes from the browser.
+arg filters [dict]: Content of the filter store.
+arg scheme_key [str]: Value of the scheme switch.
+arg dimension [str]: Value of the dropdown "Položky".
+arg role [str]: Value of the dropdown "Role".
+arg metric [str]: Value of the dropdown "Řadit podle".
+arg order [str]: Value of the radio buttons "Pořadí": `"desc"` or `"asc"`.
+arg top_n [int]: Value of the slider "Počet položek" (3–25).
+arg colors [list[str]]: Value of the checkbox "Herní barvy tříd".
+value: A tuple with the figure and the rendered notes.
+see: build_leaderboard_figure, coerce_int
+example:
+  update_leaders = callback("update_leaders")
+  figure, notes = update_leaders(store, "light", "player", "tank", "share", "desc", 99, ["on"])
+  # 99 items were requested: the number is limited to 25 and a warning explains it
+  len(figure.data[0].y)
+  notes[0].className, notes[0].children[1]
+
+== register_callbacks.update_share
+title: Redraw the treemap of shares
+desc:
+  Chart callback of the card "Podíl kategorií". It validates the options and the largest number of tiles and calls [[build_share_figure]].
+arg filters [dict]: Content of the filter store.
+arg scheme_key [str]: Value of the scheme switch.
+arg dimension [str]: Value of the dropdown "Kategorie".
+arg labels [str]: Value of the radio buttons "Popisky".
+arg slices [int]: Value of the slider "Max. dlaždic" (3–12).
+arg colors [list[str]]: Value of the checkbox "Herní barvy tříd".
+value: A tuple with the figure and the rendered notes.
+see: build_share_figure
+example:
+  update_share = callback("update_share")
+  figure, notes = update_share(store, "light", "race", "percent", 5, [])
+  [str(label) for label in figure.data[0].labels]
+  figure.data[0].textinfo
+
+== register_callbacks.update_heatmap
+title: Redraw the heatmap
+desc:
+  Chart callback of the card "Teplotní mapa". It whitelists the pair of axes and the value and calls [[build_heatmap_figure]].
+arg filters [dict]: Content of the filter store.
+arg scheme_key [str]: Value of the scheme switch.
+arg mode [str]: Value of the dropdown "Osy".
+arg metric [str]: Value of the dropdown "Hodnota".
+value: A tuple with the figure and the rendered notes.
+see: build_heatmap_figure
+example:
+  update_heatmap = callback("update_heatmap")
+  figure, notes = update_heatmap(store, "saronite", "weekday_hour", "count")
+  figure.data[0].type, list(figure.data[0].y)[:3], len(figure.data[0].x)
+  notes
+
+== register_callbacks.update_distribution
+title: Redraw the distribution of clear times
+desc:
+  Chart callback of the card "Rozložení časů dokončení". It whitelists the grouping, the type of the plot and the point mode and calls [[build_distribution_figure]].
+arg filters [dict]: Content of the filter store.
+arg scheme_key [str]: Value of the scheme switch.
+arg group [str]: Value of the dropdown "Skupiny".
+arg kind [str]: Value of the radio buttons "Typ grafu".
+arg points [str]: Value of the radio buttons "Body".
+value: A tuple with the figure and the rendered notes.
+see: build_distribution_figure
+example:
+  update_distribution = callback("update_distribution")
+  figure, notes = update_distribution(store, "light", "key_label", "box", "all")
+  # all points of nearly twenty thousand runs would be too slow: a warning is shown instead
+  notes[0].className
+  notes[0].children[1].split(";")[0]
+
+== register_callbacks.update_scatter
+title: Redraw the scatter plot
+desc:
+  Chart callback of the card "Item level vs. čas dokončení". It validates the colouring, the largest number of points and the trend switch and calls [[build_scatter_figure]].
+arg filters [dict]: Content of the filter store.
+arg scheme_key [str]: Value of the scheme switch.
+arg color_by [str]: Value of the dropdown "Barva podle".
+arg max_points [int]: Value of the slider "Max. počet bodů" (500–8000).
+arg trend [list[str]]: Value of the checkbox "Lineární trend".
+value: A tuple with the figure and the rendered notes.
+see: build_scatter_figure
+example:
+  update_scatter = callback("update_scatter")
+  figure, notes = update_scatter(store, "light", "key_label", 1000, [])
+  sum(len(trace.x) for trace in figure.data)
+  "Lineární trend" in [trace.name for trace in figure.data]
+
+== register_callbacks.update_compositions
+title: Redraw the ranking of team compositions
+desc:
+  Chart callback of the card "Nejúspěšnější složení týmů". It validates the options and the two numeric controls, each of which may add its own alert, and calls [[build_compositions_figure]].
+arg filters [dict]: Content of the filter store.
+arg scheme_key [str]: Value of the scheme switch.
+arg level [str]: Value of the radio buttons "Úroveň detailu".
+arg metric [str]: Value of the dropdown "Řadit podle".
+arg min_runs [int | None]: Value of the input "Min. počet runů" (1–1000).
+arg top_n [int]: Value of the slider "Počet složení" (3–20).
+value: A tuple with the figure and the rendered notes.
+see: build_compositions_figure, coerce_int
+example:
+  update_compositions = callback("update_compositions")
+  figure, notes = update_compositions(store, "light", "spec", "best_time", 5000, 5)
+  # 5000 is outside 1–1000: it is limited to 1000, which no composition reaches
+  figure.layout.annotations[0].text
+  [item.children for item in notes[0].children[1].children]
+
+== register_callbacks.update_chord
+title: Redraw the chord diagram
+desc:
+  Chart callback of the card "Vazby mezi třídami". It validates the mode, the threshold, the highlighted class and the colour switch and calls [[build_chord_figure]]. It also runs when the highlighted class changes, whether through the dropdown or through a click on a segment.
+arg filters [dict]: Content of the filter store.
+arg scheme_key [str]: Value of the scheme switch.
+arg mode [str]: Value of the dropdown "Zobrazení".
+arg min_share [int | None]: Value of the slider "Min. podíl runů" (0–30 %).
+arg highlight [str]: Value of the dropdown "Zvýraznit třídu".
+arg colors [list[str]]: Value of the checkbox "Herní barvy tříd".
+value: A tuple with the figure and the rendered notes.
+details:
+  The default threshold depends on the mode (see `CHORD_DEFAULT_SHARE`), so the mode is validated first and the threshold falls back to the default of that mode.
+see: build_chord_figure, reset_chord_threshold, highlight_clicked_class
+example:
+  update_chord = callback("update_chord")
+  figure, notes = update_chord(store, "light", "tank_healer", 2, "Druid", ["on"])
+  len(figure.data), len(figure.layout.annotations)
+  [type(note).__name__ for note in notes]
+
+== register_callbacks.reset_chord_threshold
+title: Reset the threshold when the chord mode changes
+desc:
+  The frequencies of class pairs differ a lot between the modes of the chord diagram: a pair of classes anywhere in the team is far more frequent than a particular tank and healer pair. When the mode changes, this callback therefore sets the threshold slider to the default of the new mode.
+arg mode [str]: Value of the dropdown "Zobrazení".
+value: The new value of the threshold slider in per cent.
+see: update_chord
+example:
+  reset_chord_threshold = callback("reset_chord_threshold")
+  {mode: reset_chord_threshold(mode) for mode in app.CHORD_MODES}
+  reset_chord_threshold("no_such_mode")
+
+== register_callbacks.highlight_clicked_class
+title: Highlight the class whose segment was clicked
+desc:
+  Translates a click on a class segment of the chord diagram into the value of the dropdown "Zvýraznit třídu". The callback does not redraw anything itself: the changed dropdown triggers [[update_chord]], so the dropdown and the diagram always agree. A click on the class that is already highlighted switches the highlight off.
+arg click_data [dict | None]: Value of the `clickData` property of the chord graph.
+arg current [str]: Currently highlighted class, or `"none"`.
+value: The class to highlight, `"none"` to clear the highlight, or Dash's `no_update` when the click did not hit a class segment.
+see: clicked_class, update_chord
+example:
+  highlight_clicked_class = callback("highlight_clicked_class")
+  click = {"points": [{"customdata": ["Mage", "5 123", "8 046"]}]}
+  highlight_clicked_class(click, "none")
+  highlight_clicked_class(click, "Mage")
+  type(highlight_clicked_class({"points": [{}]}, "Mage")).__name__
+
+== register_callbacks.update_runs_table
+title: Rebuild the run table
+desc:
+  Callback of the card "Žebříček runů". It validates the sort key, the order and the number of rows, takes the selection from the cache and renders the table. Unlike the charts it does not listen to the colour scheme, because an HTML table is styled by CSS alone. An unexpected error is caught as in the chart callbacks.
+arg filters [dict]: Content of the filter store.
+arg sort [str]: Value of the dropdown "Řadit podle".
+arg order [str]: Value of the radio buttons "Pořadí".
+arg limit [int | None]: Value of the input "Počet řádků" (1–100).
+value: A tuple with the table and the rendered notes.
+see: top_runs, render_runs_table
+example:
+  update_runs_table = callback("update_runs_table")
+  table, notes = update_runs_table(store, "remaining", "desc", 3)
+  [[cell.children for cell in row.children[:4]] for row in table.children[1].children]
+  notes
+
+== create_app
+title: Create the Dash application
+desc:
+  Creates the application for an already loaded dataset: it builds the HTML shell with the embedded stylesheet and the keyboard script, composes the layout and registers the callbacks. Loading the data is kept outside, so the application can be created for any dataset, e.g. in tests.
+arg data: The dataset.
+arg scheme_key: Key of the colour scheme selected at start; an unknown key means the default scheme.
+value: The Dash application, ready to be served with `run()`.
+see: build_layout, register_callbacks, build_stylesheet, main
+example:
+  created = app.create_app(data, "saronite")
+  type(created).__name__, created.title, created.layout.className
+  len(created.callback_map)
+  ".scheme-frost" in created.index_string, "ArrowLeft" in created.index_string
