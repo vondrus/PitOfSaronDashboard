@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import itertools
+import logging
 import math
 import socket
 from pathlib import Path
@@ -114,6 +115,52 @@ def test_invalid_rows_are_dropped(tmp_path: Path):
     data = app.load_run_data(path)
     assert data.dropped_rows == 3
     assert len(data.runs) == 17
+
+
+def _small_csv(path: Path, rows: int = 30) -> Path:
+    pd.read_csv(DATA_FILE, nrows=rows).to_csv(path, index=False)
+    return path
+
+
+def test_missing_data_is_downloaded_and_saved(tmp_path: Path, caplog):
+    caplog.set_level(logging.INFO, logger="pos_dashboard")
+    remote = _small_csv(tmp_path / "remote.csv")
+    target = tmp_path / "pos_data.csv"
+    data = app.obtain_run_data(target, url=remote.as_uri())
+    assert len(data.runs) == 30 and data.source == target
+    assert target.read_bytes() == remote.read_bytes()
+    assert "stáhne z GitHubu" in caplog.text and "byl uložen" in caplog.text
+
+
+def test_download_that_cannot_be_saved_is_used_from_memory(tmp_path: Path, caplog):
+    remote = _small_csv(tmp_path / "remote.csv")
+    target = tmp_path / "no_such_folder" / "pos_data.csv"
+    data = app.obtain_run_data(target, url=remote.as_uri())
+    assert len(data.runs) == 30 and not target.exists()
+    assert "jen z paměti" in caplog.text
+
+
+def test_failed_or_unusable_download_is_reported(tmp_path: Path):
+    target = tmp_path / "pos_data.csv"
+    with pytest.raises(app.DataLoadError, match="nepodařilo stáhnout"):
+        app.obtain_run_data(target, url=(tmp_path / "nothing.csv").as_uri())
+    broken = tmp_path / "broken.csv"
+    broken.write_text("a,b\n1,2\n", encoding="utf-8")
+    with pytest.raises(app.DataLoadError, match="nelze použít"):
+        app.obtain_run_data(target, url=broken.as_uri())
+    assert not target.exists()  # an unusable download is never saved
+
+
+def test_default_search_falls_back_to_working_directory(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(app, "DEFAULT_DATA_PATH", tmp_path / "app" / "pos_data.csv")
+    monkeypatch.setattr(app, "download_data", _no_download)
+    monkeypatch.chdir(tmp_path)
+    local = _small_csv(tmp_path / "pos_data.csv")
+    assert app.obtain_run_data().source == local
+
+
+def _no_download(*_args, **_kwargs):
+    raise AssertionError("the data file must not be downloaded")
 
 
 # --- filter validation --------------------------------------------------------
@@ -369,7 +416,7 @@ def test_page_class():
 
 def test_cli_defaults():
     args = app.parse_args([])
-    assert args.data == app.DEFAULT_DATA_PATH
+    assert args.data is None and not args.no_download
     assert (args.host, args.port, args.scheme) == (app.DEFAULT_HOST, app.DEFAULT_PORT, app.DEFAULT_SCHEME)
 
 
@@ -380,9 +427,10 @@ def test_cli_rejects_invalid_values(argv):
         app.parse_args(argv)
 
 
-def test_main_reports_missing_data(tmp_path: Path, capsys):
-    assert app.main(["--data", str(tmp_path / "missing.csv")]) == 1
-    assert "Chyba" in capsys.readouterr().err
+def test_main_reports_missing_data(tmp_path: Path, capsys, monkeypatch):
+    monkeypatch.setattr(app, "download_data", _no_download)
+    assert app.main(["--data", str(tmp_path / "missing.csv"), "--no-download"]) == 1
+    assert "--no-download" in capsys.readouterr().err
 
 
 def test_check_port_detects_busy_port():

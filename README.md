@@ -73,7 +73,9 @@ Všechny chyby a neobvyklé situace jsou uživateli srozumitelně oznámeny čes
 
 | Situace | Reakce |
 | ------- | ------ |
-| chybějící, prázdný či nečitelný datový soubor, chybějící sloupce | aplikace se nespustí a vypíše chybu a nápovědu (`--data`) |
+| datový soubor nebyl nalezen | stáhne se z GitHub repozitáře projektu a uloží; každý krok se zaloguje (viz [Data](#data)) |
+| datový soubor nelze najít ani stáhnout (bez připojení, chyba HTTP, `--no-download`) | aplikace se nespustí a vypíše chybu a nápovědu (`--data`) |
+| prázdný či nečitelný datový soubor (i stažený), chybějící sloupce | aplikace se nespustí a vypíše chybu a nápovědu (`--data`) |
 | neplatné nebo duplicitní řádky, item level 0 | řádky jsou vynechány / hodnota je brána jako chybějící; informace v sekci „O datech“ |
 | počáteční datum po koncovém, datum či úroveň klíče mimo rozsah | hodnoty jsou prohozeny/upraveny a zobrazí se upozornění |
 | item level mimo rozsah dat nebo nečíselný | filtr se nepoužije, zobrazí se upozornění s platným rozsahem |
@@ -91,17 +93,28 @@ Všechny chyby a neobvyklé situace jsou uživateli srozumitelně oznámeny čes
 - Python **3.11** nebo novější
 - knihovny `dash` (≥ 4.0), `plotly` (≥ 6.0), `pandas` (≥ 2.2), `numpy`
   (na Windows navíc `tzdata` – instaluje se automaticky)
+- připojení k internetu jen tehdy, když chybí datový soubor a stahuje se (viz [Data](#data))
 
 ## Instalace a spuštění
 
-### Varianta A – [uv](https://docs.astral.sh/uv/) (doporučeno)
+### Nejjednodušší varianta – jen soubor `pos_dashboard.py` a [uv](https://docs.astral.sh/uv/)
+
+```bash
+uv run -p ">=3.11" -w "dash>=4.0" -w "plotly>=6.0" -w "pandas>=2.2" -w "numpy>=1.26" -w tzdata pos_dashboard.py
+```
+
+Stačí samotný soubor `pos_dashboard.py`: `uv` si obstará vhodný Python i knihovny (`-p` = `--python`,
+`-w` = `--with`) a chybějící datový soubor si aplikace stáhne z GitHubu (viz [Data](#data)). Stejný
+stručný návod je i v záhlaví souboru `pos_dashboard.py`.
+
+### Varianta A – uv v adresáři projektu (doporučeno)
 
 ```bash
 uv run pos_dashboard.py
 ```
 
 `uv` podle `pyproject.toml` a `uv.lock` samo vytvoří virtuální prostředí a nainstaluje
-závislosti.
+závislosti v přesně uzamčených verzích.
 
 ### Varianta B – pip a virtuální prostředí
 
@@ -112,8 +125,12 @@ pip install -r requirements.txt
 python pos_dashboard.py
 ```
 
+Bez souborů projektu lze místo `pip install -r requirements.txt` použít
+`pip install "dash>=4.0" "plotly>=6.0" "pandas>=2.2" "numpy>=1.26" tzdata`.
+
 Alternativně lze projekt nainstalovat jako balíček (`pip install .`) a spouštět příkazem
-`pos-dashboard --data cesta/k/pos_data.csv`.
+`pos-dashboard --data cesta/k/pos_data.csv` (bez `--data` se soubor hledá v pracovním adresáři,
+případně se stáhne).
 
 Po spuštění otevřete v prohlížeči adresu <http://127.0.0.1:8050/>. Server se ukončí
 klávesami `Ctrl+C`.
@@ -122,7 +139,8 @@ klávesami `Ctrl+C`.
 
 | Parametr | Výchozí hodnota | Popis |
 | -------- | --------------- | ----- |
-| `-d`, `--data CESTA` | `pos_data.csv` ve složce aplikace | cesta k CSV souboru s runy |
+| `-d`, `--data CESTA` | `pos_data.csv` ve složce aplikace, jinak v pracovním adresáři | cesta k CSV souboru s runy; nenalezený soubor se stáhne z GitHubu |
+| `--no-download` | vypnuto | nenalezený datový soubor nestahovat (spuštění pak skončí chybou) |
 | `--host ADRESA` | `127.0.0.1` | adresa, na které server naslouchá (`0.0.0.0` = všechna rozhraní) |
 | `-p`, `--port PORT` | `8050` | TCP port serveru (1–65535) |
 | `-s`, `--scheme SCHÉMA` | `frost` | výchozí barevné schéma: `frost`, `saronite`, `light` |
@@ -157,6 +175,26 @@ za chybějící údaj) a dopočítají se odvozené veličiny: čas v minutách,
 průměrný item level týmu, den, týden a hodina ve zvolené časové zóně, složení týmu nezávislé
 na pořadí DPS atd.
 
+### Vyhledání a stažení datového souboru
+
+Bez parametru `--data` hledá aplikace soubor `pos_data.csv` nejprve ve své složce a pak
+v pracovním adresáři; s `--data` jen na zadané cestě. Pokud soubor nikde nenajde, jako poslední
+možnost ho stáhne z tohoto repozitáře (větev `main`,
+<https://raw.githubusercontent.com/vondrus/PitOfSaronDashboard/main/pos_data.csv>). Stažená data
+nejprve zkontroluje a teprve potom je uloží tam, kde soubor očekávala (do složky aplikace, nebo na
+cestu z `--data`). Další spuštění je tak najde a internet už nepotřebuje. Pokud soubor uložit nelze
+(např. složka je jen pro čtení), použijí se data jen z paměti. Existující, ale nepoužitelný soubor se
+stažením nikdy nenahrazuje. Parametr `--no-download` stahování vypíná.
+
+Každý krok se zaloguje na standardní chybový výstup, např.:
+
+``` plaintext
+WARNING: Datový soubor nebyl nalezen („/home/user/pos/pos_data.csv“); jako poslední možnost se stáhne z GitHubu.
+INFO: Stahuji datový soubor z https://raw.githubusercontent.com/vondrus/PitOfSaronDashboard/main/pos_data.csv …
+INFO: Staženo 8,3 MB z https://raw.githubusercontent.com/vondrus/PitOfSaronDashboard/main/pos_data.csv.
+INFO: Stažený datový soubor byl uložen do „/home/user/pos/pos_data.csv“; příští spuštění jej použije bez stahování.
+```
+
 ## Architektura
 
 Celá aplikace je záměrně v jediném souboru [`pos_dashboard.py`](pos_dashboard.py), který je
@@ -165,7 +203,8 @@ ale rozdělen do nezávislých vrstev:
 1. **Konfigurace** – konstanty, české popisky, metriky a tři barevná schémata
    (`ColorScheme` generuje jak Plotly šablonu, tak CSS proměnné stránky).
 2. **Formátování** – česká čísla, procenta, data a časy ve tvaru `m:ss`.
-3. **Datová vrstva** (jen pandas) – načtení a validace CSV (`load_run_data`), validace
+3. **Datová vrstva** (jen pandas) – vyhledání, případně stažení datového souboru
+   (`obtain_run_data`), načtení a validace CSV (`load_run_data`), validace
    filtrů (`build_filter`), filtrování (`select_runs`), agregace, KPI a tabulka runů.
 4. **Tvorba grafů** (jen Plotly, bez závislosti na Dash) – čisté funkce `build_*_figure`,
    které z výběru dat a schématu vrací graf a případné poznámky pro uživatele.
@@ -184,7 +223,8 @@ uv run --group dev pytest
 # nebo: pip install pytest && python -m pytest
 ```
 
-Testy ověřují načítání a čištění dat, validaci filtrů a vstupů, všechny kombinace voleb
+Testy ověřují vyhledání a záložní stažení datového souboru (bez přístupu k síti), načítání
+a čištění dat, validaci filtrů a vstupů, všechny kombinace voleb
 u všech grafů, chování při prázdném výběru, stránkování i rozhraní příkazového řádku.
 
 ## Dokumentace

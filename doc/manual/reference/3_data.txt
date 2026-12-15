@@ -1,4 +1,4 @@
-The data layer uses pandas only; nothing in it depends on Dash or Plotly, which is why it can be tested and used on its own. It loads and cleans the CSV file, validates the global filter, selects the matching runs and computes all aggregations, the key indicators and the rows of the run table.
+The data layer uses pandas only; nothing in it depends on Dash or Plotly, which is why it can be tested and used on its own. It finds the CSV file (downloading it from GitHub as the last resort), loads and cleans it, validates the global filter, selects the matching runs and computes all aggregations, the key indicators and the rows of the run table.
 
 Problems never travel upwards as arbitrary exceptions. A data file that cannot be used raises [[DataLoadError]], which the command-line interface reports. Everything the user can recover from (a value out of range, a reversed period, an empty selection) is returned as a list of [[Alert]] objects that the page displays.
 
@@ -7,8 +7,8 @@ Two tables are kept in memory. The *runs* table has one row per run with all col
 == DataLoadError
 title: The data file cannot be turned into a usable dataset
 desc:
-  Raised by [[load_run_data]] when the file does not exist, is not a file, is empty, cannot be parsed as CSV, lacks a required column or contains no valid run. The message is in Czech and ready to be shown to the user; [[main]] prints it and exits with code 1.
-see: load_run_data, main
+  Raised by [[load_run_data]] when the file does not exist, is not a file, is empty, cannot be parsed as CSV, lacks a required column or contains no valid run, and by [[obtain_run_data]] when the file is not found and cannot be downloaded. The message is in Czech and ready to be shown to the user; [[main]] prints it and exits with code 1.
+see: load_run_data, obtain_run_data, main
 example:
   try:
       app.load_run_data("no_such_file.csv")
@@ -57,7 +57,7 @@ desc:
 field runs: One row per run: the columns of the CSV file plus the derived columns described in [[prepare_runs]].
 field members: One row per team member (five per run), see [[build_members]].
 field bounds: Value ranges used by the filter controls.
-field source: Path of the CSV file the data was read from.
+field source: Path of the CSV file the data was read from; for a download that could not be saved, the path where the file was expected.
 field timezone: IANA time zone in which days, weekdays and hours were evaluated.
 field season: Czech label of the most frequent season code, or a dash when the file has no season column.
 field dropped_rows: Number of invalid or duplicated rows that were left out.
@@ -161,17 +161,71 @@ example:
 == load_run_data
 title: Load, validate and prepare the CSV file
 desc:
-  The entry point of the data layer. It reads the CSV export of Raider.IO runs, checks that all required columns are present, cleans the rows and adds the derived columns ([[prepare_runs]]), builds the members table ([[build_members]]) and collects the value ranges ([[compute_bounds]]).
+  The entry point of the data layer. It reads the CSV export of Raider.IO runs, checks that all required columns are present, cleans the rows and adds the derived columns ([[prepare_runs]]), builds the members table ([[build_members]]) and collects the value ranges ([[compute_bounds]]). The application calls it through [[obtain_run_data]], which also decides where the file is looked for.
 arg path: Path of the CSV file.
 arg timezone: IANA name of the time zone in which days, weekdays and hours are evaluated.
+arg content: Content of the file already read into memory, or `None` to read `path`. [[obtain_run_data]] passes a download that could not be saved; `path` then only names the source and is not read.
 value: The prepared dataset.
 raises: [[DataLoadError]] with a Czech message when the file is missing, is not a file, is empty, cannot be parsed, lacks a required column (all missing columns are listed at once) or contains no valid run.
-see: RunData, prepare_runs, main
+see: RunData, obtain_run_data, prepare_runs, main
 example:
   utc = app.load_run_data(app.DEFAULT_DATA_PATH, timezone="UTC")
   len(utc.runs), utc.timezone, utc.season
   # the time zone decides to which hour and day a run is counted
   int(data.runs["hour"].mode()[0]), int(utc.runs["hour"].mode()[0])
+
+== download_data
+title: Download the data file
+desc:
+  Downloads the data file with `urllib.request` from the standard library, so no third-party HTTP package is needed. The start and the size of the download are logged. [[obtain_run_data]] calls it only when the data file is not found locally.
+arg url: Address of the file; by default `pos_data.csv` in the GitHub repository of the project.
+arg timeout: Seconds to wait for the server before the download is abandoned.
+value: The content of the file.
+raises: [[DataLoadError]] with a Czech message naming the address and the reason, e.g. an HTTP status, an unknown host or a timeout.
+see: obtain_run_data
+example:
+  # a file: address stands in for GitHub here, so the example works offline
+  content = app.download_data(app.DEFAULT_DATA_PATH.as_uri())
+  len(content), content[:32]
+  try:
+      app.download_data("file:///no/such/pos_data.csv")
+  except app.DataLoadError as error:
+      print(error)
+
+== obtain_run_data
+title: Find the data file, or download it as the last resort
+desc:
+  Finds the data file and loads it with [[load_run_data]]. [[main]] uses it, so the dashboard starts even when nothing but the file `pos_dashboard.py` is at hand.
+
+  Without `path` the file `pos_data.csv` is looked for next to the application and then in the working directory; a given `path` is the only local candidate. When no candidate exists, the file is downloaded with [[download_data]] from the GitHub repository of the project, validated by loading it and saved to the first candidate, so the next start finds it and needs no internet connection. When it cannot be saved (e.g. the folder is read-only or does not exist), the data are used from memory.
+arg path: Path of the data file given by `--data`, or `None` to look in the default places.
+arg timezone: IANA name of the time zone, passed to [[load_run_data]].
+arg download: Whether a missing file may be downloaded; `--no-download` sets it to `False`.
+arg url: Address the file is downloaded from.
+value: The prepared dataset.
+raises: [[DataLoadError]] when the file is not found and the download is turned off or fails, when the downloaded data cannot be used (nothing is saved then), and in all cases listed for [[load_run_data]].
+details:
+  Every step of the fallback is logged by the logger `pos_dashboard`: a warning that the file was not found (with all places searched), the start and the size of the download, and where the file was saved or why it could not be saved. The file is written under a temporary name and renamed afterwards, so an interrupted write never leaves a truncated file that would block later starts.
+see: load_run_data, download_data, main
+example:
+  import logging, shutil, tempfile
+  from pathlib import Path
+  folder = Path(tempfile.mkdtemp())       # an empty folder: the data file is not there
+  url = app.DEFAULT_DATA_PATH.as_uri()    # a file: address stands in for GitHub, so the example works offline
+  class Echo(logging.Handler):
+      def emit(self, record):             # print the log with the long paths shortened
+          text = record.getMessage().replace(url, "<url>").replace(str(folder), "<folder>")
+          print(f"{record.levelname}: {text}")
+  echo = Echo()
+  app.logger.addHandler(echo)
+  app.logger.setLevel(logging.INFO)
+  loaded = app.obtain_run_data(folder / "pos_data.csv", url=url)
+  len(loaded.runs), [path.name for path in folder.iterdir()]
+  # the next start finds the saved file and downloads nothing
+  again = app.obtain_run_data(folder / "pos_data.csv", url=url)
+  app.logger.removeHandler(echo)
+  app.logger.setLevel(logging.NOTSET)
+  shutil.rmtree(folder)
 
 == _sorted_join
 title: Order-independent key of several columns

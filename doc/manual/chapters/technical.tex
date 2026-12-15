@@ -24,16 +24,30 @@ and \code{docs} of \code{pyproject.toml} are needed only for the tests and for r
 
 From the standard library the application uses, among others, \code{argparse} (command line),
 \code{dataclasses}, \code{functools} (cache of selections), \code{zoneinfo} (time zones),
-\code{socket} (check of the port) and \code{logging}.
+\code{socket} (check of the port), \code{urllib} (download of a missing data file) and \code{logging}.
 
 The dashboard is used in a web browser. Any current version of Chrome, Edge, Firefox or Safari is
 suitable; the stylesheet relies on the CSS functions \code{color-mix()} and \code{:has()}, which
-browsers support since 2023. No internet connection is needed while the dashboard runs.
+browsers support since 2023. An internet connection is needed only when the data file is missing and is
+downloaded at start (Section~\ref{sec:datafile}); the running dashboard works offline.
 
 Rebuilding this manual additionally requires a TeX distribution with XeLaTeX and the fonts TeX Gyre
 Termes, TeX Gyre Heros and DejaVu Sans Mono, and Google Chrome for the screenshots.
 
 \section{Installation}\label{sec:installation}
+
+\paragraph{Quick start.} The simplest way needs nothing but the file \code{pos\_dashboard.py} and the
+tool \code{uv} (\url{https://docs.astral.sh/uv/}), which obtains a suitable Python and all packages by
+itself; the data file is downloaded automatically (Section~\ref{sec:datafile}). The options \code{-p}
+and \code{-w} are short for \code{-{}-python} and \code{-{}-with}; the backslash continues the command
+on the next line in the shells of Linux and macOS, on Windows write the command on one line:
+\Needspace{3\baselineskip}
+\begin{literal}
+uv run -p ">=3.11" -w "dash>=4.0" -w "plotly>=6.0" -w "pandas>=2.2" \
+       -w "numpy>=1.26" -w tzdata pos_dashboard.py
+\end{literal}
+The same summary, including the variant with \code{pip}, is at the top of the source file. The complete
+installation of the project follows.
 
 \begin{enumerate}[leftmargin=1.8em,itemsep=0.5em]
   \item \textbf{Check Python.} Version 3.11 or newer is required:
@@ -73,8 +87,8 @@ python pos_dashboard.py --version
 \end{enumerate}
 
 The project can also be installed as a package with \code{pip install .}; it then provides the command
-\code{pos-dashboard}. In that case give the data file explicitly with \code{-{}-data}, because the
-default path points next to the installed module.
+\code{pos-dashboard}. Its default data path points next to the installed module, so start the command in
+the folder with the data file, give the file with \code{-{}-data}, or let the application download it.
 
 \section{Starting the application}\label{sec:running}
 
@@ -93,7 +107,9 @@ The application loads and checks the data, reports the number of runs and the ad
 \begin{tabular}{@{}>{\ttfamily\raggedright\arraybackslash}p{3.7cm}>{\raggedright\arraybackslash}p{3.6cm}>{\raggedright\arraybackslash}p{7.3cm}@{}}
 \toprule
 \normalfont\bfseries Argument & \bfseries Default & \bfseries Meaning\\ \midrule
--d, --data \textrm{\emph{PATH}} & \code{pos\_data.csv} in the folder of the application & CSV file with the runs\\
+-d, --data \textrm{\emph{PATH}} & \code{pos\_data.csv} in the folder of the application, then in the
+  working directory; downloaded when missing & CSV file with the runs (Section~\ref{sec:datafile})\\
+--no-download & off & do not download a missing data file; the start then ends with an error\\
 --host \textrm{\emph{ADDRESS}} & \code{127.0.0.1} & address the server listens on; \code{0.0.0.0} makes
   the dashboard reachable from other computers\\
 -p, --port \textrm{\emph{PORT}} & \code{8050} & TCP port of the server, 1--65535\\
@@ -127,9 +143,14 @@ code of the process (Table~\ref{tab:startup}); a traceback is never shown.
 \begin{tabular}{@{}>{\raggedright\arraybackslash}p{5.3cm}>{\raggedright\arraybackslash}p{7.9cm}>{\centering\arraybackslash}p{1.2cm}@{}}
 \toprule
 \bfseries Situation & \bfseries Reaction & \bfseries Exit code\\ \midrule
-The data file is missing, is not a file, is empty or cannot be read as CSV; required columns are
-missing; no row is valid & ``\emph{Chyba:}'' followed by the reason (all missing columns are listed) and
-a hint to use \code{-{}-data} & 1\\
+The data file is not found & it is downloaded from GitHub and saved; every step is logged
+(Section~\ref{sec:datafile}) & --\\
+The data file is not found and cannot be downloaded (no connection, an HTTP error) or the download is
+turned off with \code{-{}-no-download} & ``\emph{Chyba:}'' followed by the places searched or the reason
+of the failure and a hint to use \code{-{}-data} & 1\\
+The data file is not a file, is empty or cannot be read as CSV; required columns are missing; no row is
+valid (also for a downloaded file, which is then not saved) & ``\emph{Chyba:}'' followed by the reason
+(all missing columns are listed) and a hint to use \code{-{}-data} & 1\\
 The port is occupied or the address cannot be resolved & ``\emph{Chyba: server nelze spustit}''
 followed by the reason and a hint to check \code{-{}-host} and \code{-{}-port} & 2\\
 An argument has an invalid value: port outside 1--65535, unknown time zone or colour scheme &
@@ -139,6 +160,33 @@ The server was stopped by the user & -- & 0\\
 \end{tabular}
 \caption{Start-up problems and exit codes.}\label{tab:startup}
 \end{table}
+
+\subsection{The data file}\label{sec:datafile}
+
+Without \code{-{}-data} the application looks for \code{pos\_data.csv} first in its own folder and then
+in the working directory; with \code{-{}-data} it looks only at the given path. When the file is found
+nowhere, it is downloaded as the last resort from the GitHub repository of the project
+(\url{https://github.com/vondrus/PitOfSaronDashboard}, branch \code{main}). The download is checked
+like any other data file and only then saved where the file was expected (the folder of the application,
+or the path given with \code{-{}-data}), so the next start finds it and needs no internet connection. If
+the file cannot be saved there, e.g. because the folder is read-only, the downloaded data are used from
+memory and the next start downloads them again. A file that exists but cannot be used is never replaced
+by a download; the start ends with an error instead (Table~\ref{tab:startup}).
+
+Every step is written to the log on the standard error output. A start in an empty folder with nothing
+but \code{pos\_dashboard.py} looks like this (the paths depend on the computer):
+
+\begin{literal}
+WARNING: Datový soubor nebyl nalezen („/home/user/pos/pos_data.csv“); jako poslední možnost se stáhne z GitHubu.
+INFO: Stahuji datový soubor z https://raw.githubusercontent.com/vondrus/PitOfSaronDashboard/main/pos_data.csv …
+INFO: Staženo 8,3 MB z https://raw.githubusercontent.com/vondrus/PitOfSaronDashboard/main/pos_data.csv.
+INFO: Stažený datový soubor byl uložen do „/home/user/pos/pos_data.csv“; příští spuštění jej použije bez stahování.
+INFO: Načteno 19 692 runů ze souboru /home/user/pos/pos_data.csv; dashboard poběží na http://127.0.0.1:8050/
+\end{literal}
+
+The argument \code{-{}-no-download} turns the download off, e.g. on a computer that must not connect to
+the internet; a missing file is then reported as an error. The download is implemented by
+\code{obtain\_run\_data} and \code{download\_data} (Chapter~\ref{ch:reference}).
 
 \section{Using the dashboard}\label{sec:using}
 
@@ -381,7 +429,8 @@ lists both consequences: the value was limited to 1000, and no composition has t
 
 \section{Tests and rebuilding this manual}\label{sec:tests}
 
-The automated tests in \code{tests/test\_pos\_dashboard.py} cover loading and cleaning of the data,
+The automated tests in \code{tests/test\_pos\_dashboard.py} cover finding and the fallback download of
+the data file (without network access), loading and cleaning of the data,
 validation of filters and inputs, all combinations of options of all charts, the behaviour for an empty
 selection, paging and the command-line interface:
 

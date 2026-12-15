@@ -1,4 +1,4 @@
-Everything that may differ between installations is a command-line argument with a default value: the data file, the address and port of the server, the colour scheme selected at start and the time zone. The functions `port_number` and `timezone_name` are `argparse` type converters, so wrong values are rejected with a Czech explanation before anything is loaded. Chapter 2 describes the arguments from the user's point of view.
+Everything that may differ between installations is a command-line argument with a default value: the data file (and whether it may be downloaded when it is missing), the address and port of the server, the colour scheme selected at start and the time zone. The functions `port_number` and `timezone_name` are `argparse` type converters, so wrong values are rejected with a Czech explanation before anything is loaded. Chapter 2 describes the arguments from the user's point of view.
 
 == port_number
 title: Check a TCP port given on the command line
@@ -55,28 +55,28 @@ example:
 == parse_args
 title: Parse the command-line arguments
 desc:
-  Defines and parses the arguments of the application: `--data`, `--host`, `--port`, `--scheme`, `--timezone`, `--debug`, `--version` and `--help`. All of them are optional and all help texts are Czech.
+  Defines and parses the arguments of the application: `--data`, `--no-download`, `--host`, `--port`, `--scheme`, `--timezone`, `--debug`, `--version` and `--help`. All of them are optional and all help texts are Czech.
 arg argv: Arguments to parse; `None` means the arguments of the current process.
-value: Namespace with the attributes `data` (a path), `host`, `port`, `scheme`, `timezone` and `debug`.
+value: Namespace with the attributes `data` (a path, or `None` when `--data` is not given), `no_download`, `host`, `port`, `scheme`, `timezone` and `debug`.
 details:
   Invalid arguments make `argparse` print a message and exit with code 2; `--help` and `--version` print their text and exit with code 0.
-see: main, port_number, timezone_name
+see: main, obtain_run_data, port_number, timezone_name
 example:
   args = app.parse_args([])
-  args.data.name, args.host, args.port, args.scheme, args.timezone, args.debug
+  args.data, args.no_download, args.host, args.port, args.scheme, args.timezone, args.debug
   args = app.parse_args(["--data", "runs.csv", "-p", "8080", "--scheme", "light", "-t", "UTC"])
   str(args.data), args.port, args.scheme, args.timezone
 
 == main
 title: Entry point of the application
 desc:
-  Parses the arguments, loads the data, checks that the server can listen on the requested address, creates the application and runs the web server until it is interrupted. The data is loaded and the port checked before the server starts, so every start-up problem is reported as a short Czech message on the standard error output, never as a traceback.
+  Parses the arguments, obtains the data with [[obtain_run_data]] (found locally or, as the last resort, downloaded from GitHub), checks that the server can listen on the requested address, creates the application and runs the web server until it is interrupted. The data is loaded and the port checked before the server starts, so every start-up problem is reported as a short Czech message on the standard error output, never as a traceback.
 arg argv: Command-line arguments; `None` means the arguments of the current process.
 value: Exit code of the process: 0 after a normal shutdown, 1 when the data cannot be used and 2 when the server cannot be started.
 details:
   In the development mode (`--debug`) the reloader starts the program a second time; the port check is skipped in that child process, because it inherits the socket already bound by its parent.
-see: parse_args, load_run_data, check_port, create_app
+see: parse_args, obtain_run_data, check_port, create_app
 example:
-  # the server itself would block the example; a wrong data file ends before it starts
-  code = app.main(["--data", "no_such_file.csv"])
+  # the server itself would block the example; a missing data file that may not be downloaded ends before it starts
+  code = app.main(["--data", "no_such_file.csv", "--no-download"])
   code

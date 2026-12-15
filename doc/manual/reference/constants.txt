@@ -2,7 +2,10 @@
 __version__: Version of the application; printed by `--version` and on the first page of this manual.
 logger: Logger named `pos_dashboard`. Start-up information and unexpected errors of charts are written to it.
 APP_TITLE: Title of the browser tab.
-DEFAULT_DATA_PATH: Data file used when `--data` is not given: `pos_data.csv` next to the application.
+DATA_FILE_NAME: Name of the data file looked for next to the application and in the working directory.
+DEFAULT_DATA_PATH: First place where the data file is looked for when `--data` is not given: `pos_data.csv` next to the application.
+DATA_URL: Address of `pos_data.csv` in the GitHub repository of the project (`vondrus/PitOfSaronDashboard`, branch `main`); the file is downloaded from it when it is not found locally, see [[obtain_run_data]].
+DOWNLOAD_TIMEOUT: Seconds the download may wait for the server before it is abandoned.
 DEFAULT_HOST: Address the server listens on unless `--host` is given (loopback only).
 DEFAULT_PORT: TCP port used unless `--port` is given.
 DEFAULT_TIMEZONE: Time zone in which days, weekdays and hours are evaluated unless `--timezone` is given.

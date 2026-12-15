@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Pit of Saron Dashboard - interactive analysis of Mythic+ runs.
+r"""Pit of Saron Dashboard - interactive analysis of Mythic+ runs.
 
 The application visualises Mythic+ runs of the *Pit of Saron* dungeon
 (World of Warcraft) downloaded from the public Raider.IO API. Everything lives
@@ -13,6 +13,38 @@ processing and Plotly figures do not depend on Dash at all:
 5. Dash layout - composition of controls, figures and tables,
 6. Dash callbacks - wiring user input to the data layer and figure builders,
 7. command-line interface.
+
+Quick start (TL;DR)
+-------------------
+The simplest way needs nothing but this file and the tool uv (https://docs.astral.sh/uv/), which
+obtains a suitable Python and all packages by itself; the data file is downloaded automatically::
+
+    uv run -p ">=3.11" -w "dash>=4.0" -w "plotly>=6.0" -w "pandas>=2.2" -w "numpy>=1.26" -w tzdata pos_dashboard.py
+
+(``-p`` and ``-w`` are short for ``--python`` and ``--with``.) The requirements are Python 3.11 or
+newer and the packages ``dash>=4.0``, ``plotly>=6.0``, ``pandas>=2.2`` and ``numpy>=1.26``
+(``tzdata`` is needed on Windows only). Other ways to start the dashboard:
+
+* pip and a virtual environment (Python 3.11 or newer must be installed)::
+
+      python -m venv .venv
+      source .venv/bin/activate       # Windows: .venv\Scripts\activate
+      pip install "dash>=4.0" "plotly>=6.0" "pandas>=2.2" "numpy>=1.26" tzdata
+      python pos_dashboard.py
+
+* a clone of the repository https://github.com/vondrus/PitOfSaronDashboard, which also holds the
+  data file, ``pyproject.toml`` (needed by ``uv run``), ``uv.lock`` (exact versions of all packages)
+  and ``requirements.txt`` (for pip)::
+
+      uv run pos_dashboard.py         # or: pip install -r requirements.txt && python pos_dashboard.py
+
+Then open http://127.0.0.1:8050/ in a web browser; stop the server with ``Ctrl+C``.
+
+The data file ``pos_data.csv`` is looked for next to this file and then in the working directory,
+or only at the path given with ``--data``. When it is not found, it is downloaded from the
+repository above (branch ``main``) and saved where it was expected, so later starts need no
+internet connection; every step is logged. ``--no-download`` turns the download off, and
+``python pos_dashboard.py --help`` lists all command-line options.
 
 Libraries and why they are used
 -------------------------------
@@ -31,6 +63,8 @@ Libraries and why they are used
   (``polyfit``) and the assembly of ``customdata`` arrays.
 * **zoneinfo** (standard library) - validation of the ``--timezone`` argument
   without a third-party time zone package.
+* **urllib** (standard library) - download of the data file from GitHub when it is
+  not found locally, without a third-party HTTP package.
 * **Werkzeug** - the web server underneath Dash/Flask, so it is installed anyway;
   only its reloader check is used.
 
@@ -47,8 +81,6 @@ Key design decisions
 * One ``ColorScheme`` object generates both the CSS variables of the page and the
   Plotly template, so the page and the charts cannot get out of sync.
 
-Run ``python pos_dashboard.py --help`` to list the command-line options.
-
 Note: An AI tool, specifically Anthropic Claude, was used in a controlled manner
 in the creation of the content of this file.
 """
@@ -56,12 +88,17 @@ in the creation of the content of this file.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import html as html_lib  # aliased: the name ``html`` belongs to the Dash HTML components imported below
+import http.client
+import io
 import logging
 import math
 import os
 import socket
 import sys
+import urllib.error
+import urllib.request
 from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from functools import cached_property, lru_cache
@@ -93,7 +130,11 @@ logger = logging.getLogger("pos_dashboard")
 
 # Defaults of the command-line arguments (see ``parse_args``).
 APP_TITLE = "Pit of Saron Dashboard"
-DEFAULT_DATA_PATH = Path(__file__).resolve().parent / "pos_data.csv"  # next to the application, as the assignment asks
+DATA_FILE_NAME = "pos_data.csv"
+DEFAULT_DATA_PATH = Path(__file__).resolve().parent / DATA_FILE_NAME  # next to the application, as the assignment asks
+# Last resort when the data file is not found locally (see ``obtain_run_data``).
+DATA_URL = "https://raw.githubusercontent.com/vondrus/PitOfSaronDashboard/main/pos_data.csv"
+DOWNLOAD_TIMEOUT = 60  # seconds the download may wait for the server before it is abandoned
 DEFAULT_HOST = "127.0.0.1"  # loopback only: the dashboard is not reachable from the network unless --host says so
 DEFAULT_PORT = 8050
 DEFAULT_TIMEZONE = "Europe/Prague"
@@ -750,16 +791,21 @@ class Selection:
         return self.runs.empty
 
 
-def load_run_data(path: Path | str, timezone: str = DEFAULT_TIMEZONE) -> RunData:
-    """Load, validate and prepare the CSV export of Raider.IO runs."""
+def load_run_data(path: Path | str, timezone: str = DEFAULT_TIMEZONE, content: bytes | None = None) -> RunData:
+    """Load, validate and prepare the CSV export of Raider.IO runs.
+
+    ``content`` is the file already read into memory (a download that could not be saved); ``path``
+    then only names the source and is not read.
+    """
     path = Path(path)
-    if not path.exists():
-        raise DataLoadError(f"Datový soubor „{path}“ neexistuje.")
-    if not path.is_file():
-        raise DataLoadError(f"Cesta „{path}“ neodkazuje na soubor.")
+    if content is None:
+        if not path.exists():
+            raise DataLoadError(f"Datový soubor „{path}“ neexistuje.")
+        if not path.is_file():
+            raise DataLoadError(f"Cesta „{path}“ neodkazuje na soubor.")
     try:
         # low_memory=False parses the file in one piece, so column types are inferred consistently.
-        raw = pd.read_csv(path, low_memory=False)
+        raw = pd.read_csv(path if content is None else io.BytesIO(content), low_memory=False)
     except pd.errors.EmptyDataError as exc:
         raise DataLoadError(f"Datový soubor „{path}“ je prázdný.") from exc
     except (OSError, UnicodeDecodeError, pd.errors.ParserError) as exc:
@@ -789,6 +835,67 @@ def load_run_data(path: Path | str, timezone: str = DEFAULT_TIMEZONE) -> RunData
         dropped_rows=dropped,
         missing_ilvl=int(members["ilvl"].isna().sum()),
     )
+
+
+def download_data(url: str = DATA_URL, timeout: float = DOWNLOAD_TIMEOUT) -> bytes:
+    """Download the data file and return its content (``urllib`` from the standard library)."""
+    logger.info("Stahuji datový soubor z %s …", url)
+    try:
+        with urllib.request.urlopen(url, timeout=timeout) as response:
+            content = response.read()
+    except (OSError, http.client.HTTPException) as exc:
+        # HTTPError and URLError are subclasses of OSError; ``reason`` holds the readable part of their message.
+        reason = f"HTTP {exc.code} {exc.reason}" if isinstance(exc, urllib.error.HTTPError) else getattr(exc, "reason", exc)
+        raise DataLoadError(f"Datový soubor se nepodařilo stáhnout z {url} ({reason}).") from exc
+    logger.info("Staženo %s MB z %s.", fmt_float(len(content) / 1_000_000), url)
+    return content
+
+
+def obtain_run_data(
+    path: Path | str | None = None,
+    timezone: str = DEFAULT_TIMEZONE,
+    download: bool = True,
+    url: str = DATA_URL,
+) -> RunData:
+    """Find the data file and load it; download it from GitHub as the last resort.
+
+    Without ``path`` the file is looked for next to the application and then in the working
+    directory; a given ``path`` is the only local candidate. When no candidate exists, the file is
+    downloaded from ``url``, validated and saved to the first candidate, so the next start finds it.
+    Every step of the fallback is logged.
+    """
+    # Without --data: next to the application, then the working directory (dict.fromkeys drops the
+    # duplicate when the application is started from its own folder).
+    candidates = [Path(path)] if path is not None else list(dict.fromkeys([DEFAULT_DATA_PATH, Path.cwd() / DATA_FILE_NAME]))
+    for candidate in candidates:
+        if candidate.exists():
+            return load_run_data(candidate, timezone)
+
+    searched = ", ".join(f"„{candidate}“" for candidate in candidates)
+    if not download:
+        raise DataLoadError(f"Datový soubor nebyl nalezen ({searched}) a stahování je vypnuto (--no-download).")
+    logger.warning("Datový soubor nebyl nalezen (%s); jako poslední možnost se stáhne z GitHubu.", searched)
+    content = download_data(url)
+    target = candidates[0]
+    # The download is validated before it is saved, so a broken file never blocks later starts.
+    try:
+        data = load_run_data(target, timezone, content=content)
+    except DataLoadError as exc:
+        raise DataLoadError(f"Data stažená z {url} nelze použít: {exc}") from exc
+    # Written under a temporary name and renamed, so an interrupted write never leaves a truncated file.
+    partial = target.with_name(target.name + ".part")
+    try:
+        partial.write_bytes(content)
+        os.replace(partial, target)
+    except OSError as exc:
+        with contextlib.suppress(OSError):
+            partial.unlink(missing_ok=True)
+        logger.warning(
+            "Stažený datový soubor nelze uložit do „%s“ (%s); data se použijí jen z paměti.", target, exc.strerror or exc
+        )
+    else:
+        logger.info("Stažený datový soubor byl uložen do „%s“; příští spuštění jej použije bez stahování.", target)
+    return data
 
 
 def _sorted_join(frame: pd.DataFrame, columns: Sequence[str]) -> pd.Series:
@@ -3787,9 +3894,11 @@ def parse_args(argv: Sequence[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument("-h", "--help", action="help", help="zobrazí tuto nápovědu a skončí")
     parser.add_argument(
-        "-d", "--data", type=Path, default=DEFAULT_DATA_PATH,
-        help="cesta k CSV souboru s runy (výchozí: pos_data.csv ve složce aplikace)",
+        "-d", "--data", type=Path, default=None,
+        help="cesta k CSV souboru s runy (výchozí: pos_data.csv ve složce aplikace, jinak v pracovním adresáři); "
+        "nenalezený soubor se stáhne z GitHubu",
     )
+    parser.add_argument("--no-download", action="store_true", help="nenalezený datový soubor nestahovat z GitHubu")
     parser.add_argument("--host", default=DEFAULT_HOST, help="adresa, na které server naslouchá (výchozí: %(default)s)")
     parser.add_argument(
         "-p", "--port", type=port_number, default=DEFAULT_PORT, help="TCP port serveru 1–65535 (výchozí: %(default)s)"
@@ -3820,7 +3929,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     # The data is loaded and the port checked before the server starts, so every start-up problem is
     # reported as a short Czech message and not as a traceback.
     try:
-        data = load_run_data(args.data, args.timezone)
+        data = obtain_run_data(args.data, args.timezone, download=not args.no_download)
     except DataLoadError as exc:
         print(f"Chyba: {exc}", file=sys.stderr)
         print("Cestu k datovému souboru lze zadat parametrem --data (viz --help).", file=sys.stderr)
@@ -3831,9 +3940,11 @@ def main(argv: Sequence[str] | None = None) -> int:
         print(f"Chyba: server nelze spustit – {port_error}.", file=sys.stderr)
         print("Zkontrolujte parametry --host a --port.", file=sys.stderr)
         return 2
+    # Data downloaded but not saved have no file behind them (``obtain_run_data`` has logged why).
+    origin = f"ze souboru {data.source}" if data.source.is_file() else f"z dat stažených z {DATA_URL} (jen v paměti)"
     logger.info(
-        "Načteno %s runů ze souboru %s; dashboard poběží na http://%s:%s/",
-        fmt_int(len(data.runs)), data.source, args.host, args.port,
+        "Načteno %s runů %s; dashboard poběží na http://%s:%s/",
+        fmt_int(len(data.runs)), origin, args.host, args.port,
     )
     app = create_app(data, args.scheme)
     try:
