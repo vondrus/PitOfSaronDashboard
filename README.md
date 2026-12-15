@@ -249,6 +249,10 @@ PitOfSaronDashboard/
 - Ondřej Janeček – <ondrej.janecek@unicornuniversity.net>
 - Petr Vondrus – <vondrus.petr@gmail.com>
 
+Při tvorbě obsahu souboru [`pos_dashboard.py`](pos_dashboard.py), tohoto souboru `README.md`
+a manuálu [`doc/Pit_of_Saron_Dashboard_Manual.pdf`](doc/Pit_of_Saron_Dashboard_Manual.pdf) byl
+kontrolovaně použit nástroj AI, konkrétně Anthropic Claude.
+
 ## Licence
 
 Projekt je šířen pod licencí [MIT](LICENSE.txt).

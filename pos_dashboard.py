@@ -48,6 +48,9 @@ Key design decisions
   Plotly template, so the page and the charts cannot get out of sync.
 
 Run ``python pos_dashboard.py --help`` to list the command-line options.
+
+Note: An AI tool, specifically Anthropic Claude, was used in a controlled manner
+in the creation of the content of this file.
 """
 
 from __future__ import annotations
