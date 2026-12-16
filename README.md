@@ -251,6 +251,14 @@ skončí chybou, pokud některá třída, funkce nebo parametr není popsán neb
 K sestavení je potřeba XeLaTeX (TeX Live) s fonty TeX Gyre a DejaVu Sans Mono; pro snímky
 obrazovky navíc Google Chrome.
 
+### Grafický výstup z dashboardu
+
+Adresář [`doc/screenshots/`](doc/screenshots/) obsahuje 14 snímků obrazovky `screenshot_1.png` až
+`screenshot_14.png`: kompletní pohled na všech šest stránek, detaily jednotlivých grafů a ukázky
+interakcí (stav před a po použití filtru, změně ovládacího prvku, najetí myší a kliknutí do grafu),
+barevná schémata a chybový stav. Každý snímek má přímo v obrázku český popis – co zobrazuje,
+interpretaci dat a využití cílovou skupinou (hráči Mythic+ a vedoucí týmů).
+
 ## Struktura projektu
 
 ``` plaintext
@@ -262,13 +270,14 @@ PitOfSaronDashboard/
 ├── doc/
 │   ├── Pit_of_Saron_Dashboard_Manual.pdf    # referenční manuál (dokumentace ke kódu)
 │   ├── Pit_of_Saron_Dashboard_Proposal.pdf  # původní návrh dashboardu
-│   └── manual/               # zdroje manuálu
-│       ├── build_manual.py   # generátor (kód + popisy + příklady → LaTeX → PDF)
-│       ├── make_images.py    # snímky obrazovky a obrázky grafů
-│       ├── manual.tex        # sazba (XeLaTeX)
-│       ├── chapters/         # ručně psané kapitoly
-│       ├── reference/        # popisy tříd a funkcí
-│       └── img/              # snímky obrazovky
+│   ├── manual/               # zdroje manuálu
+│   │   ├── build_manual.py   # generátor (kód + popisy + příklady → LaTeX → PDF)
+│   │   ├── make_images.py    # snímky obrazovky a obrázky grafů
+│   │   ├── manual.tex        # sazba (XeLaTeX)
+│   │   ├── chapters/         # ručně psané kapitoly
+│   │   ├── reference/        # popisy tříd a funkcí
+│   │   └── img/              # snímky obrazovky
+│   └── screenshots/          # grafický výstup z dashboardu
 ├── pyproject.toml            # metadata projektu a závislosti
 ├── uv.lock                   # zamčené verze závislostí pro uv
 ├── requirements.txt          # závislosti pro pip
