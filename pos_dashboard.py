@@ -1838,15 +1838,18 @@ def build_share_figure(
             ),
         )
     )
-    # The total above the treemap gives the percentages an absolute meaning.
+    # The total above the treemap gives the percentages an absolute meaning. It sits a fixed number of
+    # pixels above the plot area (``yshift``), inside the top margin: an offset in paper coordinates
+    # would grow with the height of the chart and push the text out of the figure.
     figure.add_annotation(
         text=f"Celkem: <b>{fmt_int(total)}</b> {runs_word(total) if unit == 'runů' else unit}",
         x=0,
-        y=1.06,
+        y=1,
         xref="paper",
         yref="paper",
         xanchor="left",
         yanchor="bottom",
+        yshift=8,
         showarrow=False,
         font={"size": 13, "color": scheme.muted},
     )
@@ -2408,9 +2411,12 @@ def build_chord_figure(
         hovermode="closest",
         margin={"l": 8, "r": 8, "t": 8, "b": 8},
         # Hidden axes; the horizontal range is wider to leave room for the class labels.
-        xaxis={"visible": False, "range": [-1.55, 1.55]},
         # scaleanchor ties the y scale to the x scale, so the circle stays round for any card size.
-        yaxis={"visible": False, "range": [-1.3, 1.3], "scaleanchor": "x", "scaleratio": 1},
+        # ``constrain="domain"`` makes Plotly keep both ranges and shrink the drawing area instead of
+        # widening a range; a widened range would survive a resize of the window and leave the
+        # diagram small until the next redraw.
+        xaxis={"visible": False, "range": [-1.55, 1.55], "constrain": "domain"},
+        yaxis={"visible": False, "range": [-1.3, 1.3], "scaleanchor": "x", "scaleratio": 1, "constrain": "domain"},
     )
 
     # Give every link a slice of both of its segments, proportional to the link's share of the class

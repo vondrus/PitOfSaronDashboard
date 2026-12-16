@@ -334,7 +334,23 @@ def test_scatter_sampling(full: app.Selection):
     assert points == 500
 
 
+def test_share_total_stays_inside_top_margin(full: app.Selection):
+    figure = app.build_share_figure(full, SCHEME).figure
+    total = figure.layout.annotations[0]
+    assert total.text.startswith("Celkem")
+    # Anchored to the top of the plot area and moved by pixels only, so its place does not depend on the chart height.
+    assert (total.yref, total.y, total.yanchor) == ("paper", 1, "bottom")
+    assert total.yshift > 0 and total.yshift + 1.5 * total.font.size <= figure.layout.margin.t
+
+
 # --- chord chart ------------------------------------------------------------
+
+
+def test_chord_keeps_axis_ranges_when_resized(full: app.Selection):
+    layout = app.build_chord_figure(full, SCHEME).figure.layout
+    assert layout.yaxis.scaleanchor == "x"
+    # Without it Plotly widens a range to keep the circle round and the diagram stays small after a window resize.
+    assert layout.xaxis.constrain == layout.yaxis.constrain == "domain"
 
 
 def test_class_pairs_count_each_run_once(full: app.Selection):
